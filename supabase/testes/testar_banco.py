@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Testes do banco do Conexões num Postgres local que imita o Supabase.
+
+Uso: python3 testar_banco.py [porta]   (padrão 54329, socket em /tmp/pgsb)
+Cria um banco novo a cada execução, aplica a imitação do Supabase e a
+migração, e testa as regras de segurança como cada tipo de usuário.
+"""
+import os, subprocess, sys, uuid, json
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+MIG = os.path.join(AQUI, '..', 'migrations')
+PORTA = sys.argv[1] if len(sys.argv) > 1 else '54329'
+BASE = ['psql', '-h', '/tmp/pgsb', '-p', PORTA, '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-qtAX']
+BANCO = 'conexoes_teste'
+
+def psql(sql, banco=BANCO):
+    r = subprocess.run(BASE + ['-d', banco], input=sql, capture_output=True, text=True)
+    return r.returncode == 0, (r.stdout.strip() if r.returncode == 0 else r.stderr.strip())
+
+def como(uid, sql):
+    """Roda sql como usuário logado (uid) ou anônimo (uid=None), numa transação."""
+    papel = 'authenticated' if uid else 'anon'
+    cab = f"begin; set local role {papel}; select set_config('request.jwt.claim.sub', '{uid or ''}', true) \\g /dev/null\n"
+    return psql(cab + sql + '\ncommit;')
+
+resultados = []
+def checar(nome, cond, info=''):
+    resultados.append((nome, bool(cond)))
+    print(('OK   ' if cond else 'FALHA') + ' ' + nome + ('' if cond else f'  → {info}'))
+
+def deve_passar(nome, uid, sql, esperado=None):
+    ok, out = como(uid, sql)
+    checar(nome, ok and (esperado is None or out == esperado), out)
+    return out
+
+def deve_falhar(nome, uid, sql, trecho=''):
+    ok, out = como(uid, sql)
+    checar(nome, (not ok) and (trecho in out), out[:200])
+
+# ---------- preparar banco ----------
+psql(f'drop database if exists {BANCO};', 'postgres')
+psql(f'create database {BANCO};', 'postgres')
+ok, out = psql(open(os.path.join(AQUI, '00-imitacao-supabase.sql')).read())
+if not ok:
+    print('Imitação do Supabase falhou:', out); sys.exit(1)
+for f in sorted(os.listdir(MIG)):
+    ok, out = psql(open(os.path.join(MIG, f)).read())
+    checar(f'migração {f} aplica sem erro', ok, out)
+    if not ok: sys.exit(1)
+
+U = {n: str(uuid.uuid4()) for n in ['ana', 'bia', 'caio', 'duda', 'eva']}
+meta = {'ana': ('Ana', 'responsavel'), 'bia': ('Bia', 'profissional'), 'caio': ('Caio', 'responsavel'),
+        'duda': ('Duda', 'responsavel'), 'eva': ('Eva', 'responsavel')}
+for n, uid in U.items():
+    psql(f"insert into auth.users (id, email, raw_user_meta_data) values ('{uid}', '{n}@teste.local', '{json.dumps({'nome': meta[n][0], 'papel': meta[n][1]})}');")
+psql(f"insert into auth.users (id, email, raw_user_meta_data) values ('{uuid.uuid4()}', 'x@teste.local', '{{\"papel\":\"admin\"}}');")
+psql(f"insert into private.administradores (usuario_id) values ('{U['eva']}');")
+
+ok, out = psql("select count(*) from public.contas where papel = 'profissional'")
+checar('cadastro cria conta com o papel escolhido', out == '1', out)
+ok, out = psql("select count(*) from public.contas where papel not in ('responsavel','profissional')")
+checar('papel "admin" no cadastro vira responsável (não dá para se autopromover)', out == '0', out)
+
+C1, C2 = str(uuid.uuid4()), str(uuid.uuid4())
+
+# ---------- anônimo ----------
+for t in ['contas', 'criancas', 'vinculos', 'tentativas', 'sessoes', 'dados_crianca', 'anotacoes_profissionais', 'convites', 'consentimentos']:
+    deve_falhar(f'sem login não lê {t}', None, f'select count(*) from public.{t};', 'permission denied')
+deve_falhar('sem login não chama aceitar_convite', None, "select public.aceitar_convite('AAAAA-BBBBB');", 'permission denied')
+deve_falhar('sem login não lê a auditoria', None, 'select count(*) from private.auditoria;', 'permission denied')
+
+# ---------- consentimento e cadastro ----------
+deve_falhar('cadastrar criança sem consentimento é recusado', U['ana'],
+            f"insert into public.criancas (id, dados) values ('{C1}', '{{\"name\":\"Léo\"}}');", 'row-level security')
+deve_passar('registrar consentimento', U['ana'],
+            "insert into public.consentimentos (tipo, versao_documento) values ('dados_de_criancas_na_nuvem', '2026-12');")
+deve_passar('cadastrar criança com consentimento (com retorno)', U['ana'],
+            f"insert into public.criancas (id, dados) values ('{C1}', '{{\"name\":\"Léo\"}}') returning dados->>'name';", 'Léo')
+deve_passar('criador vira vínculo principal', U['ana'],
+            f"select papel || ',' || principal from public.vinculos where crianca_id = '{C1}';", 'responsavel,true')
+deve_falhar('cadastrar criança em nome de outra pessoa é recusado', U['ana'],
+            f"insert into public.criancas (id, criado_por) values ('{uuid.uuid4()}', '{U['caio']}');", 'row-level security')
+
+# ---------- isolamento ----------
+deve_passar('estranho não vê a criança', U['duda'], f"select count(*) from public.criancas where id = '{C1}';", '0')
+deve_passar('estranho não vê nenhuma criança (sem pesquisa)', U['duda'], "select count(*) from public.criancas;", '0')
+deve_passar('estranho não vê os vínculos', U['duda'], "select count(*) from public.vinculos;", '0')
+deve_passar('estranho não vê a conta da Ana', U['duda'], f"select count(*) from public.contas where id = '{U['ana']}';", '0')
+deve_passar('estranho registra o próprio consentimento', U['duda'],
+            "insert into public.consentimentos (tipo, versao_documento) values ('dados_de_criancas_na_nuvem','2026-12');")
+deve_falhar('upsert com o id da criança de outra pessoa é recusado', U['duda'],
+            f"insert into public.criancas (id, dados) values ('{C1}', '{{\"name\":\"X\"}}') on conflict (id) do update set dados = excluded.dados;",
+            'row-level security')
+deve_passar('… a criança continua com o nome original', U['ana'], f"select dados->>'name' from public.criancas where id = '{C1}';", 'Léo')
+deve_falhar('estranho não grava tentativa', U['duda'],
+            f"insert into public.tentativas (id, crianca_id, ocorreu_em, dados) values ('{uuid.uuid4()}', '{C1}', now(), '{{}}');", 'row-level security')
+
+# ---------- dados de jogo ----------
+T1 = str(uuid.uuid4())
+deve_passar('responsável grava tentativa', U['ana'],
+            f"insert into public.tentativas (id, crianca_id, ocorreu_em, dados) values ('{T1}', '{C1}', now(), '{{\"ok\":true}}');")
+deve_passar('reenvio da mesma tentativa não duplica (idempotente)', U['ana'],
+            f"insert into public.tentativas (id, crianca_id, ocorreu_em, dados) values ('{T1}', '{C1}', now(), '{{\"ok\":true}}') on conflict (id) do nothing;"
+            f"select count(*) from public.tentativas where crianca_id = '{C1}';", '1')
+deve_falhar('foto embutida é recusada pelo banco', U['ana'],
+            f"insert into public.dados_crianca (crianca_id, chave, valor) values ('{C1}', 'aac', '{{\"custom\":[{{\"img\":\"data:image/jpeg;base64,AAAA\"}}]}}');", 'check constraint')
+deve_falhar('chave que não é "nuvem" (aacvoice) é recusada', U['ana'],
+            f"insert into public.dados_crianca (crianca_id, chave, valor) values ('{C1}', 'aacvoice', '{{}}');", 'check constraint')
+deve_passar('chave permitida (agenda) é gravada', U['ana'],
+            f"insert into public.dados_crianca (crianca_id, chave, valor) values ('{C1}', 'agenda', '[1,2]');"
+            f"update public.dados_crianca set valor = '[1,2,3]' where crianca_id = '{C1}' and chave = 'agenda';"
+            f"select versao from public.dados_crianca where crianca_id = '{C1}' and chave = 'agenda';", '2')
+deve_falhar('dono do registro não pode ser trocado', U['ana'],
+            f"update public.criancas set criado_por = '{U['duda']}' where id = '{C1}';", 'permission denied')
+
+# ---------- convites ----------
+cod_bia = deve_passar('responsável cria convite para profissional', U['ana'],
+                      f"select public.criar_convite('{C1}', 'profissional', true, true, false);")
+checar('código tem formato XXXXX-XXXXX', len(cod_bia) == 11 and cod_bia[5] == '-', cod_bia)
+deve_passar('o banco guarda só o hash, não o código', U['ana'],
+            f"select count(*) from public.convites where crianca_id = '{C1}';", '1')
+deve_falhar('… e o hash não é legível pelo app', U['ana'], f"select codigo_hash from public.convites;", 'permission denied')
+deve_falhar('estranho não cria convite', U['duda'], f"select public.criar_convite('{C1}', 'responsavel');", 'Sem permissão')
+deve_passar('código errado é recusado (devolve vazio)', U['bia'], "select coalesce(public.aceitar_convite('ZZZZZ-ZZZZZ')::text, 'recusado');", 'recusado')
+deve_passar('profissional aceita o convite (minúsculas e espaços aceitos)', U['bia'],
+            f"select public.aceitar_convite(' {cod_bia.lower()} ');", C1)
+deve_passar('convite não pode ser usado duas vezes', U['duda'], f"select coalesce(public.aceitar_convite('{cod_bia}')::text, 'recusado');", 'recusado')
+deve_passar('profissional vê a criança', U['bia'], f"select dados->>'name' from public.criancas where id = '{C1}';", 'Léo')
+deve_passar('profissional vê as tentativas', U['bia'], f"select count(*) from public.tentativas where crianca_id = '{C1}';", '1')
+deve_passar('profissional com "registrar" grava tentativa', U['bia'],
+            f"insert into public.tentativas (id, crianca_id, ocorreu_em, dados) values ('{uuid.uuid4()}', '{C1}', now(), '{{}}');")
+deve_passar('profissional sem "editar" não muda o perfil (0 linhas)', U['bia'],
+            f"with x as (update public.criancas set dados = '{{\"name\":\"Outro\"}}' where id = '{C1}' returning id) select count(*) from x;", '0')
+deve_passar('… o perfil continua igual', U['ana'], f"select dados->>'name' from public.criancas where id = '{C1}';", 'Léo')
+deve_passar('profissional não exclui a criança (0 linhas)', U['bia'], f"with x as (delete from public.criancas where id = '{C1}' returning id) select count(*) from x;", '0')
+deve_passar('… a criança continua cadastrada', U['ana'], f"select count(*) from public.criancas where id = '{C1}';", '1')
+deve_falhar('profissional não cria convite', U['bia'], f"select public.criar_convite('{C1}', 'profissional');", 'Sem permissão')
+deve_passar('responsável vê o nome da profissional', U['ana'], f"select nome from public.contas where id = '{U['bia']}';", 'Bia')
+
+# Tentativas excessivas de código
+for i in range(9):
+    como(U['duda'], "select public.aceitar_convite('QQQQQ-QQQQQ');")
+deve_falhar('após 10 códigos errados em 1 hora, bloqueia', U['duda'], "select public.aceitar_convite('QQQQQ-QQQQQ');", 'Muitas tentativas')
+
+# ---------- anotações do profissional ----------
+N1, N2 = str(uuid.uuid4()), str(uuid.uuid4())
+deve_passar('profissional cria anotação privada e uma compartilhada', U['bia'],
+            f"insert into public.anotacoes_profissionais (id, crianca_id, tipo, dados) values ('{N1}', '{C1}', 'sessao', '{{\"obs\":\"privada\"}}');"
+            f"insert into public.anotacoes_profissionais (id, crianca_id, tipo, dados, compartilhada) values ('{N2}', '{C1}', 'nota', '{{\"obs\":\"para a família\"}}', true);")
+deve_passar('responsável vê só a compartilhada', U['ana'],
+            f"select string_agg(dados->>'obs', ',') from public.anotacoes_profissionais where crianca_id = '{C1}';", 'para a família')
+deve_passar('responsável não altera anotação do profissional', U['ana'],
+            f"update public.anotacoes_profissionais set compartilhada = true where id = '{N1}'; select count(*) from public.anotacoes_profissionais where id = '{N1}';", '0')
+deve_passar('profissional vê as duas', U['bia'], f"select count(*) from public.anotacoes_profissionais where crianca_id = '{C1}';", '2')
+
+# ---------- permissões ----------
+deve_passar('responsável tira "registrar" da profissional', U['ana'],
+            f"select public.alterar_permissoes('{C1}', '{U['bia']}', true, false, false);")
+deve_falhar('… e ela não grava mais tentativas', U['bia'],
+            f"insert into public.tentativas (id, crianca_id, ocorreu_em, dados) values ('{uuid.uuid4()}', '{C1}', now(), '{{}}');", 'row-level security')
+deve_passar('responsável tira "ver progresso"', U['ana'], f"select public.alterar_permissoes('{C1}', '{U['bia']}', false, false, false);")
+deve_passar('… e ela não vê mais as tentativas', U['bia'], f"select count(*) from public.tentativas where crianca_id = '{C1}';", '0')
+
+# ---------- segundo responsável e transferência ----------
+cod_caio = como(U['ana'], f"select public.criar_convite('{C1}', 'responsavel');")[1]
+deve_passar('segundo responsável aceita convite', U['caio'], f"select public.aceitar_convite('{cod_caio}');", C1)
+deve_passar('segundo responsável vê tudo', U['caio'], f"select count(*) from public.tentativas where crianca_id = '{C1}';", '2')
+deve_falhar('principal não pode sair sem transferir', U['ana'], f"select public.encerrar_vinculo('{C1}', '{U['ana']}');", 'Transfira')
+
+# ---------- encerrar vínculo ----------
+deve_passar('responsável encerra o vínculo da profissional', U['ana'], f"select public.encerrar_vinculo('{C1}', '{U['bia']}');")
+deve_passar('… ela deixa de ver a criança', U['bia'], f"select count(*) from public.criancas where id = '{C1}';", '0')
+deve_passar('… mas continua vendo as próprias anotações (registros dela)', U['bia'],
+            f"select count(*) from public.anotacoes_profissionais where crianca_id = '{C1}';", '2')
+deve_falhar('… e não cria novas anotações', U['bia'],
+            f"insert into public.anotacoes_profissionais (id, crianca_id, tipo, dados) values ('{uuid.uuid4()}', '{C1}', 'nota', '{{}}');", 'row-level security')
+deve_passar('histórico de acesso registra tudo', U['ana'],
+            f"select string_agg(acao, ',' order by ocorreu_em) from public.historico_de_acesso('{C1}');",
+            'crianca_cadastrada,convite_criado,convite_aceito,permissoes_alteradas,permissoes_alteradas,convite_criado,convite_aceito,vinculo_encerrado')
+deve_falhar('estranho não lê o histórico', U['duda'], f"select * from public.historico_de_acesso('{C1}');", 'Sem permissão')
+
+# ---------- administrador ----------
+deve_passar('administrador vê as contas', U['eva'], "select count(*) >= 5 from public.contas;", 't')
+deve_passar('administrador NÃO vê crianças', U['eva'], "select count(*) from public.criancas;", '0')
+deve_passar('administrador NÃO vê tentativas', U['eva'], "select count(*) from public.tentativas;", '0')
+deve_passar('administrador lê o histórico de acesso', U['eva'], f"select count(*) > 0 from public.historico_de_acesso('{C1}');", 't')
+
+# ---------- profissional como principal (clínica) ----------
+deve_passar('profissional dá consentimento e cadastra criança', U['bia'],
+            "insert into public.consentimentos (tipo, versao_documento) values ('dados_de_criancas_na_nuvem','2026-12');"
+            f"insert into public.criancas (id, dados) values ('{C2}', '{{\"name\":\"Mia\"}}');"
+            f"select papel || ',' || principal from public.vinculos where crianca_id = '{C2}';", 'profissional,true')
+cod_duda = como(U['bia'], f"select public.criar_convite('{C2}', 'responsavel');")[1]
+psql("delete from private.tentativas_convite;")
+deve_passar('responsável da família entra por convite', U['duda'], f"select public.aceitar_convite('{cod_duda}');", C2)
+deve_passar('profissional transfere o cadastro à família', U['bia'], f"select public.transferir_cadastro('{C2}', '{U['duda']}');")
+deve_passar('… a família vira principal', U['duda'], f"select principal from public.vinculos where crianca_id = '{C2}' and usuario_id = '{U['duda']}';", 't')
+
+# ---------- exclusão (direito de apagar) ----------
+ok, out = psql(f"delete from auth.users where id = '{U['ana']}';")
+checar('conta da Ana é apagada sem erro', ok, out)
+deve_passar('excluir a conta da Ana: Caio vira principal e os dados ficam', U['caio'],
+            f"select principal::text || ',' || (select count(*) from public.tentativas where crianca_id = '{C1}') from public.vinculos where crianca_id = '{C1}' and usuario_id = '{U['caio']}';", 'true,2')
+deve_passar('principal exclui a criança', U['caio'], f"delete from public.criancas where id = '{C1}';")
+ok, out = psql(f"select (select count(*) from public.tentativas where crianca_id = '{C1}') + (select count(*) from public.dados_crianca where crianca_id = '{C1}') + (select count(*) from public.vinculos where crianca_id = '{C1}') + (select count(*) from public.convites where crianca_id = '{C1}');")
+checar('… e não sobra nada dela (tentativas, dados, vínculos, convites)', out == '0', out)
+ok, out = psql(f"select count(*) from public.anotacoes_profissionais where crianca_id = '{C1}';")
+checar('… inclusive as anotações do profissional', out == '0', out)
+ok, out = psql(f"select count(*) from private.auditoria where crianca_id = '{C1}' and acao = 'crianca_excluida';")
+checar('… e a exclusão fica registrada na auditoria', out == '1', out)
+
+F, C3 = str(uuid.uuid4()), str(uuid.uuid4())
+psql(f"insert into auth.users (id, email) values ('{F}', 'fabi@teste.local');")
+deve_passar('responsável única cadastra criança', F,
+            "insert into public.consentimentos (tipo, versao_documento) values ('dados_de_criancas_na_nuvem','2026-12');"
+            f"insert into public.criancas (id) values ('{C3}');"
+            f"insert into public.tentativas (id, crianca_id, ocorreu_em, dados) values ('{uuid.uuid4()}', '{C3}', now(), '{{}}');")
+ok, out = psql(f"delete from auth.users where id = '{F}'; select count(*) from public.criancas where id = '{C3}';")
+checar('apagar a conta sem outro responsável exclui a criança e os dados dela', ok and out == '0', out)
+
+# ---------- segurança das funções ----------
+ok, out = psql("""select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname in ('public','private') and p.prosecdef
+    and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%');""")
+checar('toda função security definer fixa o search_path', out == '0', out)
+ok, out = psql("""select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity;""")
+checar('RLS ligado em todas as tabelas do esquema public', out == '0', out)
+ok, out = psql("select count(*) from information_schema.role_table_grants where grantee = 'anon' and table_schema in ('public','private');")
+checar('papel anônimo sem nenhuma permissão em tabelas', out == '0', out)
+ok, out = psql("""select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname in ('public','private') and has_function_privilege('anon', p.oid, 'execute');""")
+checar('papel anônimo não executa nenhuma função', out == '0', out)
+
+total = len(resultados); passou = sum(1 for _, ok in resultados if ok)
+print(f'\n{passou} de {total} verificações passaram')
+sys.exit(0 if passou == total else 1)

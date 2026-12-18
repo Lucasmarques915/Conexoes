@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#eaf0fd">
+  <meta name="description" content="Conexões – Desenvolvendo Habilidades — jogo educativo de habilidades sociais para crianças e adolescentes com TEA.">
+  <title>Conexões – Desenvolvendo Habilidades</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/theme.css">
+</head>
+<body>
+  <!-- Barra superior persistente -->
+  <header id="topbar" class="topbar hidden" aria-label="Barra do jogador">
+    <button class="icon-btn" id="btn-back" aria-label="Voltar"></button>
+    <div class="topbar-player" id="topbar-player"></div>
+    <div class="topbar-actions">
+      <button class="icon-btn" id="btn-repeat" aria-label="Repetir instrução"></button>
+      <button class="icon-btn calm-btn" id="btn-calm" aria-label="Meu espaço de tranquilidade"></button>
+      <button class="icon-btn" id="btn-settings" aria-label="Configurações"></button>
+    </div>
+  </header>
+
+  <!-- Menu inferior fixo (Início, Atividades, Progresso, Perfil) -->
+  <nav id="bottomnav" class="bottomnav hidden" aria-label="Menu principal"></nav>
+
+  <!-- Área onde as telas são renderizadas -->
+  <main id="app" class="app" tabindex="-1"></main>
+
+  <!-- Camadas auxiliares -->
+  <div id="backdrop" aria-hidden="true"></div>
+  <div id="fx-root" aria-hidden="true"></div>
+  <div id="modal-root"></div>
+  <div id="toast-root" aria-live="polite"></div>
+  <div id="print-area"></div>
+
+  <noscript>Este jogo precisa de JavaScript ativado para funcionar.</noscript>
+
+  <!-- Módulos (ordem importa: dependências primeiro) -->
+  <script src="env.js"></script>
+  <script src="js/bundle.js?v=033d6636"></script>
+</body>
+</html>

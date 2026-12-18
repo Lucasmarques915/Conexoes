@@ -1,0 +1,966 @@
+[
+{
+"c": "ICO-001",
+"t": "Pegar a escova",
+"e": "🪥",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-002",
+"t": "Colocar pasta",
+"e": "🧴",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-003",
+"t": "Escovar todos os dentes",
+"e": "😁",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-004",
+"t": "Cuspir e enxaguar",
+"e": "💧",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-005",
+"t": "Guardar a escova",
+"e": "🗄️",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-006",
+"t": "Tirar a roupa",
+"e": "👕",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-007",
+"t": "Abrir o chuveiro",
+"e": "🚿",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-008",
+"t": "Passar sabonete",
+"e": "🧼",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-009",
+"t": "Enxaguar",
+"e": "💦",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-010",
+"t": "Secar com a toalha",
+"e": "🧺",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-011",
+"t": "Cueca ou calcinha",
+"e": "🩲",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-012",
+"t": "Camiseta",
+"e": "👕",
+"g": [
+"sequence",
+"sort"
+]
+},
+{
+"c": "ICO-013",
+"t": "Calça",
+"e": "👖",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-014",
+"t": "Meias",
+"e": "🧦",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-015",
+"t": "Tênis",
+"e": "👟",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-016",
+"t": "Caderno",
+"e": "📓",
+"g": [
+"pickmany",
+"sort"
+]
+},
+{
+"c": "ICO-017",
+"t": "Estojo",
+"e": "✏️",
+"g": [
+"pickmany",
+"sort"
+]
+},
+{
+"c": "ICO-018",
+"t": "Lanche",
+"e": "🥪",
+"g": [
+"pickmany"
+]
+},
+{
+"c": "ICO-019",
+"t": "Garrafa de água",
+"e": "🚰",
+"g": [
+"pickmany"
+]
+},
+{
+"c": "ICO-020",
+"t": "Travesseiro",
+"e": "🛏️",
+"g": [
+"pickmany"
+]
+},
+{
+"c": "ICO-021",
+"t": "Panela",
+"e": "🍳",
+"g": [
+"pickmany"
+]
+},
+{
+"c": "ICO-022",
+"t": "Mochila",
+"e": "🎒",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-023",
+"t": "Lápis",
+"e": "✏️",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-024",
+"t": "Borracha",
+"e": "🧽",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-025",
+"t": "Livro",
+"e": "📘",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-026",
+"t": "Régua",
+"e": "📏",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-027",
+"t": "Garrafinha",
+"e": "🚰",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-028",
+"t": "Caixa de brinquedos",
+"e": "🧸",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-029",
+"t": "Cesto de roupas",
+"e": "🧺",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-030",
+"t": "Bola",
+"e": "⚽",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-031",
+"t": "Carrinho",
+"e": "🚗",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-032",
+"t": "Meia",
+"e": "🧦",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-033",
+"t": "Boneca",
+"e": "🪆",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-034",
+"t": "Shorts",
+"e": "🩳",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-035",
+"t": "Lavar as mãos",
+"e": "🧼",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-036",
+"t": "Pegar o pão",
+"e": "🍞",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-037",
+"t": "Colocar o recheio",
+"e": "🧀",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-038",
+"t": "Fechar o sanduíche",
+"e": "🥪",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-039",
+"t": "Limpar a bancada",
+"e": "🧽",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-040",
+"t": "Acordar",
+"e": "⏰",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-041",
+"t": "Ir ao banheiro",
+"e": "🚽",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-042",
+"t": "Tomar café",
+"e": "🥣",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-043",
+"t": "Escovar os dentes",
+"e": "🪥",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-044",
+"t": "Pegar a mochila",
+"e": "🎒",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-045",
+"t": "Sair para a escola",
+"e": "🚌",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-046",
+"t": "Maçã vermelha",
+"e": "🍎",
+"g": [
+"memory"
+]
+},
+{
+"c": "ICO-047",
+"t": "Carrinho vermelho",
+"e": "🚗",
+"g": [
+"memory",
+"path"
+]
+},
+{
+"c": "ICO-048",
+"t": "Bola de futebol",
+"e": "⚽",
+"g": [
+"memory"
+]
+},
+{
+"c": "ICO-049",
+"t": "Cachorrinho",
+"e": "🐶",
+"g": [
+"match",
+"memory"
+]
+},
+{
+"c": "ICO-050",
+"t": "Girassol",
+"e": "🌻",
+"g": [
+"memory",
+"path"
+]
+},
+{
+"c": "ICO-051",
+"t": "Balão vermelho",
+"e": "🎈",
+"g": [
+"memory"
+]
+},
+{
+"c": "ICO-052",
+"t": "Borboleta azul",
+"e": "🦋",
+"g": [
+"memory"
+]
+},
+{
+"c": "ICO-053",
+"t": "Estrela dourada",
+"e": "⭐",
+"g": [
+"count",
+"memory"
+]
+},
+{
+"c": "ICO-054",
+"t": "Peixinho azul",
+"e": "🐟",
+"g": [
+"match",
+"odd"
+]
+},
+{
+"c": "ICO-055",
+"t": "Peixinho listrado laranja",
+"e": "🐠",
+"g": [
+"odd"
+]
+},
+{
+"c": "ICO-056",
+"t": "Flor rosa de cerejeira",
+"e": "🌸",
+"g": [
+"odd"
+]
+},
+{
+"c": "ICO-057",
+"t": "Flor de hibisco vermelha",
+"e": "🌺",
+"g": [
+"odd"
+]
+},
+{
+"c": "ICO-058",
+"t": "Osso de cachorro",
+"e": "🦴",
+"g": [
+"match"
+]
+},
+{
+"c": "ICO-059",
+"t": "Abelhinha",
+"e": "🐝",
+"g": [
+"match",
+"path"
+]
+},
+{
+"c": "ICO-060",
+"t": "Pote de mel",
+"e": "🍯",
+"g": [
+"match"
+]
+},
+{
+"c": "ICO-061",
+"t": "Coelhinho",
+"e": "🐰",
+"g": [
+"match",
+"path"
+]
+},
+{
+"c": "ICO-062",
+"t": "Cenoura",
+"e": "🥕",
+"g": [
+"match",
+"path"
+]
+},
+{
+"c": "ICO-063",
+"t": "Gota de água",
+"e": "💧",
+"g": [
+"match"
+]
+},
+{
+"c": "ICO-064",
+"t": "Macaquinho",
+"e": "🐵",
+"g": [
+"match"
+]
+},
+{
+"c": "ICO-065",
+"t": "Banana",
+"e": "🍌",
+"g": [
+"match",
+"sort"
+]
+},
+{
+"c": "ICO-066",
+"t": "Nuvem de chuva",
+"e": "🌧️",
+"g": [
+"match"
+]
+},
+{
+"c": "ICO-067",
+"t": "Guarda-chuva",
+"e": "☂️",
+"g": [
+"match"
+]
+},
+{
+"c": "ICO-068",
+"t": "Sol",
+"e": "☀️",
+"g": [
+"match"
+]
+},
+{
+"c": "ICO-069",
+"t": "Óculos escuros",
+"e": "🕶️",
+"g": [
+"match"
+]
+},
+{
+"c": "ICO-070",
+"t": "Floco de neve",
+"e": "❄️",
+"g": [
+"match"
+]
+},
+{
+"c": "ICO-071",
+"t": "Luvas de lã",
+"e": "🧤",
+"g": [
+"match"
+]
+},
+{
+"c": "ICO-072",
+"t": "Lua crescente",
+"e": "🌙",
+"g": [
+"match"
+]
+},
+{
+"c": "ICO-073",
+"t": "Cama",
+"e": "🛏️",
+"g": [
+"match"
+]
+},
+{
+"c": "ICO-074",
+"t": "Fogo",
+"e": "🔥",
+"g": [
+"match"
+]
+},
+{
+"c": "ICO-075",
+"t": "Extintor de incêndio",
+"e": "🧯",
+"g": [
+"match"
+]
+},
+{
+"c": "ICO-076",
+"t": "Formiga",
+"e": "🐜",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-077",
+"t": "Gato",
+"e": "🐱",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-078",
+"t": "Cavalo",
+"e": "🐴",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-079",
+"t": "Elefante",
+"e": "🐘",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-080",
+"t": "Baleia",
+"e": "🐋",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-081",
+"t": "Semente na terra",
+"e": "🌰",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-082",
+"t": "Regar",
+"e": "💧",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-083",
+"t": "Brotinho",
+"e": "🌱",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-084",
+"t": "Planta crescida",
+"e": "🌿",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-085",
+"t": "Flor",
+"e": "🌻",
+"g": [
+"sequence"
+]
+},
+{
+"c": "ICO-086",
+"t": "De comer",
+"e": "🍽️",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-087",
+"t": "De brincar",
+"e": "🧸",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-088",
+"t": "Maçã",
+"e": "🍎",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-089",
+"t": "Pão",
+"e": "🍞",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-090",
+"t": "Pipa",
+"e": "🪁",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-091",
+"t": "Blocos",
+"e": "🧱",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-092",
+"t": "Queijo",
+"e": "🧀",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-093",
+"t": "Ioiô",
+"e": "🪀",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-094",
+"t": "Pode compartilhar",
+"e": "✅",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-095",
+"t": "É privado",
+"e": "🔒",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-096",
+"t": "Meu desenho favorito",
+"e": "🎨",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-097",
+"t": "Minha senha",
+"e": "🔑",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-098",
+"t": "Meu endereço",
+"e": "🏠",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-099",
+"t": "Um meme engraçado",
+"e": "😂",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-100",
+"t": "Meu telefone",
+"e": "📱",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-101",
+"t": "Nome do meu time",
+"e": "⚽",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-102",
+"t": "Caixa",
+"e": "📦",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-103",
+"t": "Ursinho",
+"e": "🧸",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-104",
+"t": "Pião",
+"e": "🪀",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-105",
+"t": "Pato",
+"e": "🦆",
+"g": [
+"sort"
+]
+},
+{
+"c": "ICO-106",
+"t": "Casinha",
+"e": "🏠",
+"g": [
+"path"
+]
+},
+{
+"c": "ICO-107",
+"t": "Bater palmas",
+"e": "👏",
+"g": [
+"match"
+]
+},
+{
+"c": "ICO-108",
+"t": "Chutar",
+"e": "🦶",
+"g": [
+"match"
+]
+},
+{
+"c": "ICO-109",
+"t": "Acenar",
+"e": "👋",
+"g": [
+"match"
+]
+},
+{
+"c": "ICO-110",
+"t": "Pular",
+"e": "🤸",
+"g": [
+"match"
+]
+},
+{
+"c": "ICO-111",
+"t": "Pegar",
+"e": "🖐️",
+"g": [
+"match"
+]
+},
+{
+"c": "ICO-112",
+"t": "Chuva",
+"e": "🌧️",
+"g": [
+"sound"
+]
+},
+{
+"c": "ICO-113",
+"t": "Sino",
+"e": "🔔",
+"g": [
+"sound"
+]
+},
+{
+"c": "ICO-114",
+"t": "Tambor",
+"e": "🥁",
+"g": [
+"sound"
+]
+},
+{
+"c": "ICO-115",
+"t": "Passarinho",
+"e": "🐦",
+"g": [
+"sound"
+]
+},
+{
+"c": "ICO-116",
+"t": "Coração",
+"e": "💓",
+"g": [
+"sound"
+]
+},
+{
+"c": "ICO-117",
+"t": "Vento",
+"e": "🌬️",
+"g": [
+"sound"
+]
+},
+{
+"c": "ICO-118",
+"t": "Campainha",
+"e": "🛎️",
+"g": [
+"sound"
+]
+},
+{
+"c": "ICO-119",
+"t": "Batida do coração",
+"e": "💓",
+"g": [
+"sound"
+]
+}
+]

@@ -1,0 +1,10 @@
+{
+  "name": "Conexões – Desenvolvendo Habilidades",
+  "short_name": "Conexões",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f4f6fb",
+  "theme_color": "#5b7cfa",
+  "lang": "pt-BR",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

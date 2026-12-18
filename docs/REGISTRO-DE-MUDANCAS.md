@@ -1,0 +1,63 @@
+# Registro de mudanças — Conexões (versão de desenvolvimento)
+
+Cada entrada: data, etapa, arquivos, o que mudou, testes e como voltar atrás.
+
+## 2026-12-18 — Etapa 1: backup e auditoria
+
+**Base:** versão oficial publicada `1797600058-f8c3` (479 arquivos), código-fonte em `js/*.js` e `ferramentas/`.
+
+**Backup integral**
+- `conexoes-backup-integral-2026-12-18.zip` (78 MB, 548 arquivos) com `SHA256SUMS`.
+- Conferência: os 479 arquivos publicados batem byte a byte (sha256) com a cópia; 0 faltando, 0 diferentes.
+- O `bundle.js` gerado de novo a partir das fontes é idêntico ao publicado.
+- Cópia original guardada como somente leitura; não é editada.
+
+**Versão de desenvolvimento** (cópia separada; a versão oficial não foi alterada)
+| Arquivo | Mudança | Efeito na versão oficial |
+|---|---|---|
+| `env.js` (novo) | Marca o ambiente de testes: selo "AMBIENTE DE TESTES", título com "[TESTES]" e sufixo `-testes` nos bancos locais. | Nenhum: só existe na versão de testes. |
+| `index.html` | Carrega `env.js` antes do `bundle.js`. | Nenhum (não vai para a oficial). |
+| `sw.js` | Guarda `env.js` para uso sem internet. | Nenhum. |
+| `js/db.js` | Nome do banco = `amigos-do-mundo` + sufixo do ambiente. | Sem `env.js` o nome continua `amigos-do-mundo`. |
+| `js/mystories.js` | Nome do banco = `dh-historias` + sufixo. | Sem `env.js` continua `dh-historias`. |
+| `js/voice.js` | Nome do banco = `desenvolvendo-habilidades-voz` + sufixo. | Sem `env.js` continua igual. |
+| `js/bundle.js` | Gerado de novo pelo `ferramentas/build.py`. | — |
+
+**Testes executados (versão de testes, servidor local)**
+- Ambiente de testes: banco criado = `amigos-do-mundo-testes`; selo visível; título "[TESTES] …"; sem erros de JavaScript.
+- Mesma versão sem `env.js` (simulando a oficial): banco = `amigos-do-mundo` (inalterado), sem selo.
+- `niveis.py`: 16 de 16. `genero.py`: 17 de 17.
+- `telas.py` (sobreposição, palavras partidas, transbordo em 360×740, 412×900, 768×1024, 1280×800): ver resultado no relatório da etapa.
+
+**Como voltar atrás:** apagar a pasta de desenvolvimento ou restaurar o zip do backup. A versão oficial não depende de nada desta etapa.
+
+**Nenhum dado real foi lido, copiado ou migrado.**
+
+### Decisões validadas (18/12/2026)
+- Fotos e gravações da criança: continuam só no aparelho (fora da sincronização).
+- Backend: Supabase, dois projetos — "Conexões Desenvolvimento" (testes e validações) e "Conexões Produção" (dados reais).
+- Chaves de voz: função protegida no backend; até lá, como estão.
+- PIN trava o aparelho; anotações do profissional pertencem ao profissional e só aparecem com autorização.
+
+## 2026-12-18 — Etapa 2: organização do código
+
+| Arquivo | Mudança | Efeito no jogo |
+|---|---|---|
+| `js/*.js` → `js/<pasta>/*.js` | 51 módulos movidos para 9 pastas (núcleo, dados, mídia, visual, conteúdo, atividades, telas, relatórios, áreas). `app.js` continua em `js/`. | Nenhum: o bundle gerado tem exatamente o mesmo conteúdo (conferido por comparação, fora os cabeçalhos de caminho). |
+| `ferramentas/ordem-scripts.json` | Caminhos novos; mesma ordem; `js/dados/esquema.js` incluído. | — |
+| `ferramentas/videos/preparar-videos.py`, `ferramentas/icones/empacotar-icones.py` | Gravam o arquivo de dados na pasta nova. | — |
+| `js/dados/esquema.js` (novo) | Mapa de todos os dados: categoria, finalidade, retenção e se pode ir para a nuvem. | Nenhum visível. |
+| `js/dados/db.js` | Avisos de mudança (`DB.onChange`) e `DB.settings.del`. | Nenhum visível. |
+| `js/areas/parent.js` | Ao excluir um perfil, também apaga agenda, diário, missões, prancha, dicas, vídeos vistos e preferências do Espaço de tranquilidade desse perfil. | **Mudança:** antes esses dados ficavam esquecidos no aparelho depois da exclusão. |
+| `js/nucleo/utils.js`, `js/atividades/goals.js`, `js/atividades/mastery.js` | Função de "meia-noite do dia" que estava repetida virou `U.dayStart`. | Nenhum. |
+| `js/nucleo/fittext.js` | Tolerância de 1 px para 0,5 px ao decidir reduzir um texto. | Corrige texto 1 px fora da borda na aba Níveis em 360 px. |
+| `docs/ARQUITETURA.md` (novo) | Mapa das pastas e dos pontos de integração. | — |
+
+Testes: ver relatório da Etapa 2. Como voltar atrás: restaurar `conexoes-dev-etapa1-2026-12-18.zip`.
+
+## Etapa 3 — Preparação do backend (18/12/2026, só desenvolvimento)
+- `supabase/migrations/20261218000001_esquema_inicial.sql`: contas, consentimentos, crianças, vínculos, sessões, tentativas, dados extras, anotações do profissional, convites, auditoria; RLS em todas as tabelas; funções de convite, permissões, transferência e histórico.
+- `supabase/testes/`: imitação local do Supabase e 88 verificações de segurança.
+- `js/plataforma/config.js`: endereços por ambiente, vazios; recusa chave secreta. O jogo não chama a nuvem.
+- `js/dados/esquema.js`: cada dado "nuvem" indica a tabela; `aac` sobe sem as fotos.
+- Decisões tomadas por mim, para validação: profissional também pode cadastrar criança (clínica) e transferir o cadastro à família; o profissional continua vendo as próprias anotações depois de perder o vínculo; administrador não vê dados de crianças.
