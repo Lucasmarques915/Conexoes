@@ -61,3 +61,12 @@ Testes: ver relatório da Etapa 2. Como voltar atrás: restaurar `conexoes-dev-e
 - `js/plataforma/config.js`: endereços por ambiente, vazios; recusa chave secreta. O jogo não chama a nuvem.
 - `js/dados/esquema.js`: cada dado "nuvem" indica a tabela; `aac` sobe sem as fotos.
 - Decisões tomadas por mim, para validação: profissional também pode cadastrar criança (clínica) e transferir o cadastro à família; o profissional continua vendo as próprias anotações depois de perder o vínculo; administrador não vê dados de crianças.
+
+## Etapa 4 — Contas e login (18/12/2026, só ambiente de testes)
+- Decisão: o claude.ai não deixa páginas acessarem outros sites; a versão com conta fica no GitHub Pages (repositório público `conexoes`). A versão no claude.ai continua sem conta.
+- `js/plataforma/auth.js` (Nuvem): cadastro, login, confirmação e recuperação por e-mail, troca de senha, sair, renovação do token, API de dados; erros em português.
+- `js/plataforma/conta-tela.js`: aba "☁️ Conta" na Área dos responsáveis (só se o backend estiver configurado), aceites (termos, privacidade obrigatórios; dados das crianças opcional e revogável).
+- `js/dados/db.js`: backup não exporta nem importa a sessão da conta.
+- `js/dados/esquema.js`: chave `nuvemSessao` (credencial, nunca sincroniza).
+- `js/app.js`: trata a volta do link do e-mail ao abrir.
+- Teste `conta.py` (33 verificações, Supabase simulado).
