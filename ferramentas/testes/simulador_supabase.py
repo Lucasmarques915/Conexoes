@@ -37,7 +37,7 @@ class Falso:
         if p.startswith('/functions/v1/'):
             uid = s.quem(h)
             if not uid: return await resp(401, {'erro': 'Entre na sua conta primeiro.'})
-            nome = {'smart-service': 'assinatura-checkout', 'smooth-task': 'assinatura-cancelar'}.get(p.split('/')[-1], p.split('/')[-1]); s.funcoes.append((nome, corpo, uid))
+            nome = {'smart-service': 'assinatura-checkout', 'clever-handler': 'assinatura-cancelar'}.get(p.split('/')[-1], p.split('/')[-1]); s.funcoes.append((nome, corpo, uid))
             if nome == 'assinatura-checkout':
                 a = s.assinaturas.get(uid)
                 if a and a['status'] in ('teste', 'ativa', 'atrasada', 'cortesia'): return await resp(409, {'erro': 'Você já tem uma assinatura ativa.'})
