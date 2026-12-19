@@ -26,7 +26,7 @@ async def main():
                 q.options.forEach(o=>{const h=ActKit.option({text:o.text,imgText:o.imgText,imgGenero:g}); const want=Illu.get(o.imgText,null,g)||'';
                   if(!want.includes('emocoes/')) return; const outro=want.replace('-'+g+'-','-'+(g==='f'?'m':'f')+'-');
                   if(h.includes(want)) out.certo++; else out.errado.push(o.text);});}}); return out})()""" % (nivel, idade, nivel))
-            if idade <= 11: ok(f'{idade} anos: ilustração do mesmo gênero do personagem ({gen["certo"]} respostas)', gen['certo'] > 0 and not gen['errado'], gen['errado'][:5])
+            ok(f'{idade} anos: ilustração do mesmo gênero do personagem ({gen["certo"]} respostas)', gen['certo'] > 0 and not gen['errado'], gen['errado'][:5])
             if idade == 9: await pg.screenshot(path='/tmp/respostas.png', full_page=True)
         ok('sem erros de JavaScript', not erros, erros[:2])
         await b.close()
