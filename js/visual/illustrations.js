@@ -25,12 +25,13 @@ const Illu = (() => {
   }
 
   /** Caminho da ilustração da alternativa para o aluno atual, ou null */
-  function get(text, p) {
+  function get(text, p, genero) {
     p = p || (typeof App !== 'undefined' ? App.profile : null);
     const e = idx[norm(text)]; if (!e) return null;
     const age = p ? (p.visualAge || p.age || 6) : 6;
     for (const g of ORDER[groupOfAge(age)]) {
-      const v = e[g]; if (!v) continue;
+      // versão do mesmo gênero do personagem da pergunta ('m' ou 'f'), quando existe
+      const v = (genero && e[g + '-' + genero]) || e[g]; if (!v) continue;
       if (v.startsWith('emo:')) {   // emoção: reaproveita a imagem oficial do personagem do aluno
         const kid = (p && p.avatar && Char3D.KIDS.includes(p.avatar.kid)) ? p.avatar.kid : 'teo';
         return Char3D.src(kid, v.slice(4), age);

@@ -52,7 +52,7 @@ const ActKit = (() => {
     let icon = o.iconHtml != null ? o.iconHtml : e(o.icon || '');
     let cls = o.cls || '';
     // ilustração aprovada para esta alternativa (imagem à esquerda, texto à direita); senão fica o emoji
-    const ill = !/face-opt/.test(cls) && typeof Illu !== 'undefined' ? Illu.get(o.imgText || o.text) : null;
+    const ill = !/face-opt/.test(cls) && typeof Illu !== 'undefined' ? Illu.get(o.imgText || o.text, null, o.imgGenero) : null;
     if (ill) { icon = Illu.html(ill, o.icon || (o.iconHtml && !/</.test(o.iconHtml) ? o.iconHtml : '')); cls += ' has-illu'; }
     return `<button class="option ${cls}" ${attrs}>${icon ? `<span class="o-icon" aria-hidden="true">${icon}</span>` : ''}<span class="o-text">${e(o.text)}</span></button>`;
   }

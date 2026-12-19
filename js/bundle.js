@@ -6267,12 +6267,13 @@ const Illu = (() => {
   }
 
   /** Caminho da ilustração da alternativa para o aluno atual, ou null */
-  function get(text, p) {
+  function get(text, p, genero) {
     p = p || (typeof App !== 'undefined' ? App.profile : null);
     const e = idx[norm(text)]; if (!e) return null;
     const age = p ? (p.visualAge || p.age || 6) : 6;
     for (const g of ORDER[groupOfAge(age)]) {
-      const v = e[g]; if (!v) continue;
+      // versão do mesmo gênero do personagem da pergunta ('m' ou 'f'), quando existe
+      const v = (genero && e[g + '-' + genero]) || e[g]; if (!v) continue;
       if (v.startsWith('emo:')) {   // emoção: reaproveita a imagem oficial do personagem do aluno
         const kid = (p && p.avatar && Char3D.KIDS.includes(p.avatar.kid)) ? p.avatar.kid : 'teo';
         return Char3D.src(kid, v.slice(4), age);
@@ -6394,7 +6395,7 @@ const ActKit = (() => {
     let icon = o.iconHtml != null ? o.iconHtml : e(o.icon || '');
     let cls = o.cls || '';
     // ilustração aprovada para esta alternativa (imagem à esquerda, texto à direita); senão fica o emoji
-    const ill = !/face-opt/.test(cls) && typeof Illu !== 'undefined' ? Illu.get(o.imgText || o.text) : null;
+    const ill = !/face-opt/.test(cls) && typeof Illu !== 'undefined' ? Illu.get(o.imgText || o.text, null, o.imgGenero) : null;
     if (ill) { icon = Illu.html(ill, o.icon || (o.iconHtml && !/</.test(o.iconHtml) ? o.iconHtml : '')); cls += ' has-illu'; }
     return `<button class="option ${cls}" ${attrs}>${icon ? `<span class="o-icon" aria-hidden="true">${icon}</span>` : ''}<span class="o-text">${e(o.text)}</span></button>`;
   }
@@ -8010,7 +8011,7 @@ const Screens = (() => {
         const icon = o.char ? Char3D.html(o.char, o.emotionId, { sound: false, label: o.text })
           : o.headEmo ? Char3D.html(q.optChar || 'guia', o.headEmo, { mode: 'head', static: true, sound: false, label: o.text })
           : e(o.icon || '');
-        const b = U.el(ActKit.option({ cls: o.char ? 'face-opt' : '', data: { i }, iconHtml: icon, text: o.text, imgText: o.imgText }));
+        const b = U.el(ActKit.option({ cls: o.char ? 'face-opt' : '', data: { i }, iconHtml: icon, text: o.text, imgText: o.imgText, imgGenero: q.charFemale == null ? null : (q.charFemale ? 'f' : 'm') }));
         b.onclick = () => choose(i, b);
         opts.appendChild(b);
       });
@@ -10602,7 +10603,7 @@ const Assess = (() => {
       q.options.forEach((o, i) => {
         const icon = o.char ? Char3D.html(o.char, o.emotionId, { sound: false, label: o.text })
           : o.headEmo ? Char3D.html(q.optChar || 'guia', o.headEmo, { mode: 'head', static: true, sound: false, label: o.text }) : e(o.icon || '');
-        const b = U.el(ActKit.option({ cls: o.char ? 'face-opt' : '', data: { i }, iconHtml: icon, text: o.text, imgText: o.imgText }));
+        const b = U.el(ActKit.option({ cls: o.char ? 'face-opt' : '', data: { i }, iconHtml: icon, text: o.text, imgText: o.imgText, imgGenero: q.charFemale == null ? null : (q.charFemale ? 'f' : 'm') }));
         b.onclick = () => choose(i, b);
         opts.appendChild(b);
       });

@@ -297,7 +297,7 @@ const Screens = (() => {
         const icon = o.char ? Char3D.html(o.char, o.emotionId, { sound: false, label: o.text })
           : o.headEmo ? Char3D.html(q.optChar || 'guia', o.headEmo, { mode: 'head', static: true, sound: false, label: o.text })
           : e(o.icon || '');
-        const b = U.el(ActKit.option({ cls: o.char ? 'face-opt' : '', data: { i }, iconHtml: icon, text: o.text, imgText: o.imgText }));
+        const b = U.el(ActKit.option({ cls: o.char ? 'face-opt' : '', data: { i }, iconHtml: icon, text: o.text, imgText: o.imgText, imgGenero: q.charFemale == null ? null : (q.charFemale ? 'f' : 'm') }));
         b.onclick = () => choose(i, b);
         opts.appendChild(b);
       });
