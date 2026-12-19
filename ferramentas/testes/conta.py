@@ -1,3 +1,4 @@
+import uuid
 """Testes da Etapa 4: cadastro, login, consentimento, troca de senha e saída.
 O Supabase é SIMULADO aqui (sem internet): as respostas imitam o formato real
 de /auth/v1 e /rest/v1. O teste real é feito no projeto Conexões Desenvolvimento.
@@ -75,9 +76,18 @@ async def main():
         await pg.click('#c-opcional'); await pg.wait_for_timeout(300)
         await pg.locator('.modal .actions button', has_text='Autorizo').click(); await pg.wait_for_timeout(900)
         ok('autorização de dados das crianças registrada', any(c['tipo'] == 'dados_de_criancas_na_nuvem' and not c['revogado_em'] for c in sb.consent))
+        # aceites repetidos (como os criados pelo problema do cache): a tela mostra um por documento
+        base = [c for c in sb.consent if not c['revogado_em']]
+        for c in base: sb.consent.append(dict(c, id=str(uuid.uuid4()), aceito_em='2026-12-19T10:00:00Z'))
+        await pg.locator('.tab').first.click(); await pg.wait_for_timeout(400)
+        await pg.click('.tab[data-t="conta"]'); await pg.wait_for_timeout(900)
+        t = await texto(pg)
+        ok('aceites repetidos aparecem uma vez só', t.count('Termos de uso ·') == 1 and t.count('Política de privacidade ·') == 1 and t.count('Dados das crianças na nuvem ·') == 1, t[:400])
+        ok('mostra a data do aceite mais recente', '19/12/2026' in t)
         await pg.click('[data-rev]'); await pg.wait_for_timeout(300)
         await pg.locator('.modal .actions button', has_text='Retirar').click(); await pg.wait_for_timeout(900)
         ok('autorização pode ser retirada', any(c['tipo'] == 'dados_de_criancas_na_nuvem' and c['revogado_em'] for c in sb.consent))
+        ok('retirar vale para todos os registros repetidos', not any(c['tipo'] == 'dados_de_criancas_na_nuvem' and not c['revogado_em'] for c in sb.consent))
 
         # editar conta
         await pg.fill('#c-nome', 'Bia Terapeuta'); await pg.fill('#c-reg', 'CRP 00/0000'); await pg.click('#c-dados button[type=submit]'); await pg.wait_for_timeout(700)

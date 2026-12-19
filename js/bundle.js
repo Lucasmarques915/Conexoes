@@ -1539,9 +1539,13 @@ const ContaTela = (() => {
           <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" data-c="${t}"> ${d.obrigatorio ? 'Li e aceito' : 'Autorizo (opcional)'}</label></div>`).join('')}
         <button class="btn" id="c-aceitar">Continuar</button></div>` : '';
 
-    const lista = aceitos.length ? `<ul class="list-clean">${aceitos.map(c => `<li class="row" style="gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+    // Um aceite por documento (o mais recente). O histórico continua guardado no banco.
+    const porTipo = {};
+    aceitos.forEach(c => { (porTipo[c.tipo] = porTipo[c.tipo] || []).push(c); });
+    const unicos = Object.values(porTipo).map(l => l.reduce((a, b) => (a.aceito_em >= b.aceito_em ? a : b)));
+    const lista = unicos.length ? `<ul class="list-clean">${unicos.map(c => `<li class="row" style="gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap">
         <span>✅ ${e((TEXTOS[c.tipo] || {}).titulo || c.tipo)} <span class="small muted">· ${new Date(c.aceito_em).toLocaleDateString('pt-BR')}</span></span>
-        ${TEXTOS[c.tipo] && !TEXTOS[c.tipo].obrigatorio ? `<button class="btn secondary small" data-rev="${e(c.id)}">Retirar</button>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">Nenhum aceite registrado.</p>';
+        ${TEXTOS[c.tipo] && !TEXTOS[c.tipo].obrigatorio ? `<button class="btn secondary small" data-rev="${e(c.tipo)}">Retirar</button>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">Nenhum aceite registrado.</p>';
     const opcionalFaltando = !faltam.length && !tem('dados_de_criancas_na_nuvem');
 
     body.innerHTML = `${falha ? `<div class="card" role="alert"><p>${e(falha.message)}</p></div>` : ''}${consentHtml}
@@ -1591,7 +1595,8 @@ const ContaTela = (() => {
     U.$$('[data-rev]', body).forEach(b => b.onclick = async () => {
       const ok = await U.confirm('Retirar autorização', 'Os dados das crianças deixarão de ser enviados para a nuvem. Os dados deste aparelho continuam aqui.', 'Retirar', 'danger');
       if (!ok) return;
-      try { await Nuvem.revogar(b.dataset.rev); U.toast('Autorização retirada.', 'ok'); redraw(); } catch (err) { erro(err); }
+      // Retira todos os registros ativos desse documento, inclusive aceites repetidos.
+      try { for (const c of porTipo[b.dataset.rev] || []) await Nuvem.revogar(c.id); U.toast('Autorização retirada.', 'ok'); redraw(); } catch (err) { erro(err); }
     });
     U.$('#c-trocar', body).onclick = () => novaSenha();
     U.$('#c-sair', body).onclick = async () => {
