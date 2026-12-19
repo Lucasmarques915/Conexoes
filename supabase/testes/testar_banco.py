@@ -82,7 +82,7 @@ deve_falhar('sem login não lê a auditoria', None, 'select count(*) from privat
 deve_falhar('cadastrar criança sem consentimento é recusado', U['ana'],
             f"insert into public.criancas (id, dados) values ('{C1}', '{{\"name\":\"Léo\"}}');", 'row-level security')
 deve_passar('registrar consentimento', U['ana'],
-            "insert into public.consentimentos (tipo, versao_documento) values ('dados_de_criancas_na_nuvem', '2026-12');")
+            "insert into public.consentimentos (tipo, versao_documento) select t, 'rascunho-2026-12b' from unnest(array['termos_de_uso','politica_de_privacidade','maioridade','dados_de_criancas_na_nuvem','autorizacao_familia']) t;")
 deve_passar('cadastrar criança com consentimento (com retorno)', U['ana'],
             f"insert into public.criancas (id, dados) values ('{C1}', '{{\"name\":\"Léo\"}}') returning dados->>'name';", 'Léo')
 deve_passar('criador vira vínculo principal', U['ana'],
@@ -96,7 +96,7 @@ deve_passar('estranho não vê nenhuma criança (sem pesquisa)', U['duda'], "sel
 deve_passar('estranho não vê os vínculos', U['duda'], "select count(*) from public.vinculos;", '0')
 deve_passar('estranho não vê a conta da Ana', U['duda'], f"select count(*) from public.contas where id = '{U['ana']}';", '0')
 deve_passar('estranho registra o próprio consentimento', U['duda'],
-            "insert into public.consentimentos (tipo, versao_documento) values ('dados_de_criancas_na_nuvem','2026-12');")
+            "insert into public.consentimentos (tipo, versao_documento) select t, 'rascunho-2026-12b' from unnest(array['termos_de_uso','politica_de_privacidade','maioridade','dados_de_criancas_na_nuvem','autorizacao_familia']) t;")
 deve_falhar('upsert com o id da criança de outra pessoa é recusado', U['duda'],
             f"insert into public.criancas (id, dados) values ('{C1}', '{{\"name\":\"X\"}}') on conflict (id) do update set dados = excluded.dados;",
             'row-level security')
@@ -156,8 +156,8 @@ N1, N2 = str(uuid.uuid4()), str(uuid.uuid4())
 deve_passar('profissional cria anotação privada e uma compartilhada', U['bia'],
             f"insert into public.anotacoes_profissionais (id, crianca_id, tipo, dados) values ('{N1}', '{C1}', 'sessao', '{{\"obs\":\"privada\"}}');"
             f"insert into public.anotacoes_profissionais (id, crianca_id, tipo, dados, compartilhada) values ('{N2}', '{C1}', 'nota', '{{\"obs\":\"para a família\"}}', true);")
-deve_passar('responsável vê só a compartilhada', U['ana'],
-            f"select string_agg(dados->>'obs', ',') from public.anotacoes_profissionais where crianca_id = '{C1}';", 'para a família')
+deve_passar('responsável não vê anotações do profissional, nem as marcadas como compartilhadas (item 15)', U['ana'],
+            f"select count(*) from public.anotacoes_profissionais where crianca_id = '{C1}';", '0')
 deve_passar('responsável não altera anotação do profissional', U['ana'],
             f"update public.anotacoes_profissionais set compartilhada = true where id = '{N1}'; select count(*) from public.anotacoes_profissionais where id = '{N1}';", '0')
 deve_passar('profissional vê as duas', U['bia'], f"select count(*) from public.anotacoes_profissionais where crianca_id = '{C1}';", '2')
@@ -196,7 +196,7 @@ deve_passar('administrador lê o histórico de acesso', U['eva'], f"select count
 
 # ---------- profissional como principal (clínica) ----------
 deve_passar('profissional dá consentimento e cadastra criança', U['bia'],
-            "insert into public.consentimentos (tipo, versao_documento) values ('dados_de_criancas_na_nuvem','2026-12');"
+            "insert into public.consentimentos (tipo, versao_documento) select t, 'rascunho-2026-12b' from unnest(array['termos_de_uso','politica_de_privacidade','maioridade','dados_de_criancas_na_nuvem','autorizacao_familia']) t;"
             f"insert into public.criancas (id, dados) values ('{C2}', '{{\"name\":\"Mia\"}}');"
             f"select papel || ',' || principal from public.vinculos where crianca_id = '{C2}';", 'profissional,true')
 cod_duda = como(U['bia'], f"select public.criar_convite('{C2}', 'responsavel');")[1]
@@ -221,7 +221,7 @@ checar('… e a exclusão fica registrada na auditoria', out == '1', out)
 F, C3 = str(uuid.uuid4()), str(uuid.uuid4())
 psql(f"insert into auth.users (id, email) values ('{F}', 'fabi@teste.local');"); cortesia(F, 'familia')
 deve_passar('responsável única cadastra criança', F,
-            "insert into public.consentimentos (tipo, versao_documento) values ('dados_de_criancas_na_nuvem','2026-12');"
+            "insert into public.consentimentos (tipo, versao_documento) select t, 'rascunho-2026-12b' from unnest(array['termos_de_uso','politica_de_privacidade','maioridade','dados_de_criancas_na_nuvem','autorizacao_familia']) t;"
             f"insert into public.criancas (id) values ('{C3}');"
             f"insert into public.tentativas (id, crianca_id, ocorreu_em, dados) values ('{uuid.uuid4()}', '{C3}', now(), '{{}}');")
 ok, out = psql(f"delete from auth.users where id = '{F}'; select count(*) from public.criancas where id = '{C3}';")
@@ -230,7 +230,7 @@ checar('apagar a conta sem outro responsável exclui a criança e os dados dela'
 # ---------- assinaturas e limites (migração 2) ----------
 G, H = str(uuid.uuid4()), str(uuid.uuid4())
 psql(f"insert into auth.users (id, email) values ('{G}', 'gabi@teste.local'), ('{H}', 'hugo@teste.local');")
-consent = "insert into public.consentimentos (tipo, versao_documento) values ('dados_de_criancas_na_nuvem','2026-12');"
+consent = "insert into public.consentimentos (tipo, versao_documento) select t, 'rascunho-2026-12b' from unnest(array['termos_de_uso','politica_de_privacidade','maioridade','dados_de_criancas_na_nuvem','autorizacao_familia']) t;"
 deve_passar('planos são públicos (preços e limites)', None, "select string_agg(codigo || ':' || limite_criancas, ',' order by ordem) from public.planos;", 'familia:2,profissional:20,clinica:150')
 deve_passar('sem assinatura: minha_assinatura mostra sem acesso', G, "select status || ',' || acesso from public.minha_assinatura();", 'sem_assinatura,false')
 deve_falhar('sem assinatura: não cadastra criança na nuvem', G, consent + f"insert into public.criancas (id) values ('{uuid.uuid4()}');", 'row-level security')
@@ -290,7 +290,7 @@ C9, T9 = str(uuid.uuid4()), str(uuid.uuid4())
 SF, SG = str(uuid.uuid4()), str(uuid.uuid4())   # dona do cadastro e profissional convidada
 psql(f"insert into auth.users (id, email, raw_user_meta_data) values ('{SF}', 'fe@teste.local', '{{\"nome\":\"Fê\",\"papel\":\"responsavel\"}}'), ('{SG}', 'gil@teste.local', '{{\"nome\":\"Gil\",\"papel\":\"profissional\"}}');")
 cortesia(SF, 'familia')
-como(SF, "insert into public.consentimentos (tipo, versao_documento) values ('dados_de_criancas_na_nuvem', '2026-12');")
+como(SF, "insert into public.consentimentos (tipo, versao_documento) select t, 'rascunho-2026-12b' from unnest(array['termos_de_uso','politica_de_privacidade','maioridade','dados_de_criancas_na_nuvem','autorizacao_familia']) t;")
 deve_passar('sinc: Ana cadastra outra criança', SF, f"insert into public.criancas (id, dados) values ('{C9}', '{{\"name\":\"Nina\",\"stars\":0}}');")
 psql(f"insert into public.vinculos (crianca_id, usuario_id, papel, principal, pode_ver_progresso, pode_registrar, pode_editar) values ('{C9}', '{SG}', 'profissional', false, true, true, false);")
 deve_passar('sinc: gravação com a versão lida passa', SF, f"update public.criancas set dados = '{{\"name\":\"Nina\",\"stars\":3}}' where id = '{C9}' and versao = 1 returning versao;", '2')
@@ -306,6 +306,38 @@ deve_passar('… a criança some da nuvem', SG, f"select count(*) from public.cr
 deve_passar('… e o aparelho da convidada sabe que foi apagada (não só que perdeu o acesso)', SG, f"select count(*) from public.criancas_apagadas(array['{C9}']::uuid[]);", '1')
 deve_passar('… quem nunca teve acesso não fica sabendo', U['duda'], f"select count(*) from public.criancas_apagadas(array['{C9}']::uuid[]);", '0')
 deve_falhar('sem login não consulta crianças apagadas', None, f"select public.criancas_apagadas(array['{C9}']::uuid[]);", 'permission denied')
+
+# ---------- migração 5: versão dos textos, maioridade, profissional, papéis, anotações ----------
+SH, SI, SJ = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+psql(f"insert into auth.users (id, email, raw_user_meta_data) values ('{SH}', 'hel@teste.local', '{{\"papel\":\"responsavel\"}}'), ('{SI}', 'ivo@teste.local', '{{\"papel\":\"profissional\"}}'), ('{SJ}', 'juca@teste.local', '{{\"papel\":\"responsavel\"}}');")
+for x in (SH, SI): cortesia(x, 'familia')
+C10, C11 = str(uuid.uuid4()), str(uuid.uuid4())
+como(SH, "insert into public.consentimentos (tipo, versao_documento) select t, 'rascunho-2026-12' from unnest(array['termos_de_uso','politica_de_privacidade','maioridade','dados_de_criancas_na_nuvem']) t;")
+deve_falhar('aceite de versão antiga não libera enviar criança', SH, f"insert into public.criancas (id, dados) values ('{C10}', '{{}}');", 'row-level security')
+deve_passar('o app sabe qual é a versão atual dos textos', SH, "select public.versao_dos_textos();", 'rascunho-2026-12b')
+como(SH, "insert into public.consentimentos (tipo, versao_documento) select t, 'rascunho-2026-12b' from unnest(array['termos_de_uso','politica_de_privacidade','dados_de_criancas_na_nuvem']) t;")
+deve_falhar('sem confirmar maioridade, não envia criança', SH, f"insert into public.criancas (id, dados) values ('{C10}', '{{}}');", 'row-level security')
+como(SH, "insert into public.consentimentos (tipo, versao_documento) values ('maioridade', 'rascunho-2026-12b');")
+deve_passar('responsável com os aceites atuais envia (sem declaração de profissional)', SH, f"insert into public.criancas (id, dados) values ('{C10}', '{{}}');")
+como(SI, "insert into public.consentimentos (tipo, versao_documento) select t, 'rascunho-2026-12b' from unnest(array['termos_de_uso','politica_de_privacidade','maioridade','dados_de_criancas_na_nuvem']) t;")
+deve_falhar('profissional sem declarar autorização da família não envia criança', SI, f"insert into public.criancas (id, dados) values ('{C11}', '{{}}');", 'row-level security')
+como(SI, "insert into public.consentimentos (tipo, versao_documento) values ('autorizacao_familia', 'rascunho-2026-12b');")
+deve_passar('profissional com a declaração envia', SI, f"insert into public.criancas (id, dados) values ('{C11}', '{{}}');")
+deve_falhar('tipo de aceite desconhecido é recusado', SH, "insert into public.consentimentos (tipo, versao_documento) values ('outro', 'x');", 'violates check')
+cod = deve_passar('responsável convida um familiar como convidado comum', SH, f"select public.criar_convite('{C10}', 'convidado', true, true, false);")
+deve_passar('convidado comum aceita o convite', SJ, f"select public.aceitar_convite('{cod}') is not null;", 't')
+deve_passar('… entra com papel "convidado" e as permissões escolhidas', SH, f"select papel || ',' || pode_registrar || ',' || pode_editar from public.vinculos where crianca_id = '{C10}' and usuario_id = '{SJ}';", 'convidado,true,false')
+deve_falhar('convidado comum não administra (não convida)', SJ, f"select public.criar_convite('{C10}', 'convidado');", 'Sem permissão')
+deve_passar('responsável ajusta permissões do convidado comum', SH, f"select public.alterar_permissoes('{C10}', '{SJ}', true, false, false);")
+deve_falhar('cadastro não pode ser transferido para convidado comum', SH, f"select public.transferir_cadastro('{C10}', '{SJ}');", 'responsável')
+psql(f"delete from auth.users where id = '{SH}';")
+ok_, out = psql(f"select count(*) from public.criancas where id = '{C10}';")
+checar('conta apagada só com convidado comum: a criança é apagada (não vai para o convidado)', out == '0', out)
+A1 = str(uuid.uuid4())
+como(SI, f"insert into public.anotacoes_profissionais (id, crianca_id, tipo, dados, compartilhada) values ('{A1}', '{C11}', 'sessao', '{{}}', true);")
+psql(f"insert into public.vinculos (crianca_id, usuario_id, papel, principal, pode_ver_progresso) values ('{C11}', '{SJ}', 'responsavel', false, true);")
+deve_passar('anotação marcada como compartilhada continua visível só para quem escreveu', SJ, f"select count(*) from public.anotacoes_profissionais where id = '{A1}';", '0')
+deve_passar('… e o autor vê', SI, f"select count(*) from public.anotacoes_profissionais where id = '{A1}';", '1')
 
 # ---------- segurança das funções ----------
 ok, out = psql("""select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace

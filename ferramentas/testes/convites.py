@@ -30,7 +30,7 @@ def novo(sb, email, nome, papel):
 
 async def toasts(pg): return await pg.evaluate("Array.from(document.querySelectorAll('.toast')).map(t=>t.textContent).join(' | ')")
 async def entrar(pg, email):
-    await pg.evaluate(f"(async()=>{{await Nuvem.sair(); await Nuvem.entrar('{email}','senhaForte123'); await Nuvem.aceitar(['termos_de_uso','politica_de_privacidade','dados_de_criancas_na_nuvem'])}})()")
+    await pg.evaluate(f"(async()=>{{await Nuvem.sair(); await Nuvem.entrar('{email}','senhaForte123'); await Nuvem.aceitar(['termos_de_uso','politica_de_privacidade','maioridade','dados_de_criancas_na_nuvem','autorizacao_familia'])}})()")
 async def aba(pg):
     await pg.evaluate("App.go('parent')"); await pg.wait_for_timeout(500)
     if await pg.locator('.pin-pad').count(): await pin(pg)

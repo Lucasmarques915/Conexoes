@@ -137,7 +137,7 @@ const AssinaturaTela = (() => {
     } else {
       // antes dos planos, os aceites obrigatórios (termos e privacidade)
       const aceitos = await Nuvem.consentimentos().catch(() => null);
-      if (aceitos && !['termos_de_uso', 'politica_de_privacidade'].every(t => aceitos.some(c => c.tipo === t))) {
+      if (aceitos && !Nuvem.aceitesEmDia(aceitos).obrigatorios) {   // aceites da versão atual (reaceite quando os textos mudam)
         box.innerHTML = `<div id="ac-conta"></div>${rodape}`;
         await ContaTela.tab(U.$('#ac-conta', box), () => screen(root));
         const pais0 = U.$('#ac-pais', box); if (pais0) pais0.onclick = () => App.go('parent');
@@ -177,7 +177,15 @@ const AssinaturaTela = (() => {
       U.$$('[data-plano]', box).forEach(b => b.onclick = async () => {
         const p = planos.find(x => x.codigo === b.dataset.plano), preco = ciclo === 'anual' ? p.preco_anual : p.preco_mensal;
         const quando = teste ? `A primeira cobrança de ${real(preco)} será em ${data(Date.now() + 5 * 864e5)}, se você não cancelar antes.` : `A cobrança de ${real(preco)} acontece hoje.`;
-        const ok = await U.confirm(`Plano ${p.nome} — ${ciclo}`, `Você vai para a página de pagamento do Asaas para informar o cartão. ${quando} Depois a cobrança se repete a cada ${ciclo === 'anual' ? 'ano' : 'mês'}. Dá para cancelar a qualquer momento na aba ☁️ Conta.`, 'Ir para o pagamento');
+        // Item 9: valor, data da 1ª cobrança, renovação automática e cancelamento em destaque, antes do cartão.
+        const per = ciclo === 'anual' ? 'ano' : 'mês';
+        const ok = await U.modal({ title: `Plano ${p.nome} — ${ciclo}`, body: `<ul style="padding-left:18px;line-height:1.6">
+            <li>Valor: <b>${real(preco)} por ${per}</b>.</li>
+            <li>${teste ? `Primeira cobrança: <b>${data(Date.now() + 5 * 864e5)}</b> (6º dia). Cancelando antes, nada é cobrado.` : '<b>Cobrança hoje</b> (o teste grátis já foi usado).'}</li>
+            <li><b>Renovação automática</b> a cada ${per}, até você cancelar.</li>
+            <li>Cancelamento a qualquer momento na aba <b>☁️ Conta</b>. Em até 7 dias da primeira cobrança, o valor é devolvido.</li></ul>
+          <p class="small muted">O cartão é informado na página segura do Asaas; o Conexões não recebe os dados do cartão. <a href="termos.html#termos" target="_blank" rel="noopener">Termos de Uso</a></p>`,
+          buttons: [{ label: 'Voltar', value: false, cls: 'secondary' }, { label: 'Ir para o pagamento', value: true }] });
         if (!ok) return;
         b.disabled = true; b.textContent = 'Abrindo o pagamento…';
         try { await Assinatura.assinar(p.codigo, ciclo); } catch (err) { b.disabled = false; b.textContent = teste ? 'Começar 5 dias grátis' : 'Assinar'; U.toast(err.message, 'err', 5000); }

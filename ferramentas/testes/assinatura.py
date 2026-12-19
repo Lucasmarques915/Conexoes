@@ -48,7 +48,7 @@ async def main():
         await ir(pg, 'acesso', 1500)
         await pg.fill('#c-email', 'lia@teste.local'); await pg.fill('#c-senha', 'senhaForte123'); await pg.click('#f-entrar button[type=submit]'); await pg.wait_for_timeout(1800)
         ok('logado sem aceites: pede os aceites antes dos planos', 'Antes de continuar' in await texto(pg) and await pg.locator('[data-plano]').count() == 0)
-        await pg.check('input[data-c="termos_de_uso"]'); await pg.check('input[data-c="politica_de_privacidade"]'); await pg.click('#c-aceitar'); await pg.wait_for_timeout(1800)
+        await pg.check('input[data-c="termos_de_uso"]'); await pg.check('input[data-c="politica_de_privacidade"]'); await pg.check('input[data-c="maioridade"]'); await pg.click('#c-aceitar'); await pg.wait_for_timeout(1800)
         t = await texto(pg)
         ok('depois dos aceites: mostra os planos Família e Profissional', 'Família' in t and 'Profissional' in t and await pg.locator('[data-plano]').count() == 2, t[:300])
         ok('preços mensais: R$ 24,90 e R$ 69,90', 'R$ 24,90' in t and 'R$ 69,90' in t)
@@ -93,7 +93,7 @@ async def main():
         for i in ids:
             sb.criancas[i] = {'id': i, 'dados': {'name': 'X'}, 'versao': 1, 'atualizado_em': 'x'}
             sb.vinculos.append({'crianca_id': i, 'usuario_id': lia, 'papel': 'responsavel', 'principal': True, 'pode_ver_progresso': True, 'pode_registrar': True, 'pode_editar': True, 'criado_em': 'x'})
-        await pg.evaluate("Nuvem.aceitar(['dados_de_criancas_na_nuvem'])")
+        await pg.evaluate("Nuvem.aceitar(['dados_de_criancas_na_nuvem','autorizacao_familia'])")
         r = await pg.evaluate(f"PerfisNuvem.enviar({pid}).then(()=>'enviou', e=>e.message)")
         ok('limite do plano: 3ª criança recusada com mensagem clara', 'permite até 2 crianças' in r, r)
 
@@ -144,7 +144,7 @@ async def main():
         cid = str(uuid.uuid4())
         sb.criancas[cid] = {'id': cid, 'dados': {'name': 'Bel'}, 'versao': 1, 'atualizado_em': 'x'}
         sb.vinculos.append({'crianca_id': cid, 'usuario_id': rui, 'papel': 'profissional', 'principal': False, 'pode_ver_progresso': True, 'pode_registrar': True, 'pode_editar': False, 'criado_em': 'x'})
-        sb.consent.extend([{'id': str(uuid.uuid4()), 'tipo': t, 'usuario_id': rui, 'aceito_em': 'x', 'revogado_em': None, 'versao_documento': 'r'} for t in ('termos_de_uso', 'politica_de_privacidade')])
+        sb.consent.extend([{'id': str(uuid.uuid4()), 'tipo': t, 'usuario_id': rui, 'aceito_em': 'x', 'revogado_em': None, 'versao_documento': 'rascunho-2026-12b'} for t in ('termos_de_uso', 'politica_de_privacidade', 'maioridade')])
         bel = await pg.evaluate(f"(async()=>await DB.profiles.save({{name:'Bel', age:6, xp:0, stars:0, avatar:{{}}, nuvem:{{id:'{cid}', conta:'outra'}}}}))()")
         await pg.evaluate("(async()=>{await Nuvem.sair(); await Nuvem.entrar('rui@teste.local','senhaForte123'); await Assinatura.atualizar()})()")
         await pg.evaluate(f"(async()=>{{await App.setProfile(await DB.profiles.get({bel}))}})()"); await ir(pg, 'menu')

@@ -66,6 +66,7 @@ const App = {
       await Assinatura.carregar();  // última confirmação guardada (vale 7 dias sem internet)
       Assinatura.atualizar().catch(() => { });
       if (typeof Sinc !== 'undefined') Sinc.ligar();   // sincronização automática (Etapa 7)
+      setTimeout(() => ContaTela.conferirAceites(), 2500);   // novo aceite quando os textos mudam
     }
     await Voice.loadConfig();
     await Illu.load();

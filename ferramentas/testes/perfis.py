@@ -58,16 +58,16 @@ async def main():
           const m = await DB.profiles.save({name:'Mia Teste', age:9, xp:0, stars:0, avatar:{}});
           return [a, m]})()""")
         leo, mia = pids
-        await pg.evaluate("(async()=>{await Nuvem.entrar('bia@teste.local','senhaForte123'); await Nuvem.aceitar(['termos_de_uso','politica_de_privacidade'])})()")
+        await pg.evaluate("(async()=>{await Nuvem.entrar('bia@teste.local','senhaForte123'); await Nuvem.aceitar(['termos_de_uso','politica_de_privacidade','maioridade'])})()")
         await pg.evaluate("App.go('parent')"); await pin(pg); await pin(pg); await pg.wait_for_timeout(600)
         await pg.click('.tab[data-t="conta"]'); await pg.wait_for_timeout(1200)
         t = await texto(pg)
         ok('lista os perfis do aparelho como "Só neste aparelho"', 'Léo Teste' in t and 'Mia Teste' in t and t.count('Só neste aparelho') == 2, t[:200])
         ok('avisa que precisa autorizar dados das crianças', 'autorize antes' in t)
         await linha(pg, 'Léo Teste').locator('[data-env]').click(); await pg.wait_for_timeout(800)
-        ok('sem autorização, nada é enviado e aparece o motivo', not sb.criancas and 'autorize antes' in await toasts(pg), await toasts(pg))
+        ok('sem autorização, nada é enviado e aparece o motivo', not sb.criancas and 'autorize' in await toasts(pg), await toasts(pg))
 
-        await pg.evaluate("Nuvem.aceitar(['dados_de_criancas_na_nuvem'])")
+        await pg.evaluate("Nuvem.aceitar(['dados_de_criancas_na_nuvem','autorizacao_familia'])")
         await aba_conta(pg)
         await linha(pg, 'Léo Teste').locator('[data-env]').click(); await pg.wait_for_timeout(1200)
         ok('perfil enviado para a nuvem', len(sb.criancas) == 1)
@@ -106,7 +106,7 @@ async def main():
         ok('em criança de outro dono não há botão de apagar', await linha(pg, 'Nina Teste').locator('[data-apg]').count() == 0)
 
         # outra conta no mesmo aparelho
-        await pg.evaluate("(async()=>{await Nuvem.sair(); await Nuvem.entrar('caio@teste.local','senhaForte123'); await Nuvem.aceitar(['termos_de_uso','politica_de_privacidade','dados_de_criancas_na_nuvem'])})()")
+        await pg.evaluate("(async()=>{await Nuvem.sair(); await Nuvem.entrar('caio@teste.local','senhaForte123'); await Nuvem.aceitar(['termos_de_uso','politica_de_privacidade','maioridade','dados_de_criancas_na_nuvem','autorizacao_familia'])})()")
         await aba_conta(pg)
         ln = await linha(pg, 'Léo Teste').text_content()
         ok('com outra conta, o perfil aparece como "Enviado por outra conta"', 'Enviado por outra conta' in ln, ln)

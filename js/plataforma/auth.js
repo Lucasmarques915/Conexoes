@@ -11,7 +11,9 @@
 
 const Nuvem = (() => {
   const CHAVE = 'nuvemSessao';
-  const VERSAO_CONSENTIMENTO = 'rascunho-2026-12';
+  // Versão dos textos de aceite. Tem que ser igual a private.versao_textos no banco (migração 5).
+  // Ao publicar o texto revisado pelo advogado: trocar aqui e no banco (ex.: 'v1.0-2026-12').
+  const VERSAO_CONSENTIMENTO = 'rascunho-2026-12b';
   let sessao = null, carregada = false;
   const ouvintes = new Set();
 
@@ -176,10 +178,18 @@ const Nuvem = (() => {
     const linhas = tipos.map(tipo => ({ tipo, versao_documento: VERSAO_CONSENTIMENTO }));
     await rest('consentimentos', { method: 'POST', body: linhas, headers: { Prefer: 'return=minimal' } });
   }
+  /** Situação dos aceites na versão atual. papel: 'responsavel' | 'profissional'. */
+  function aceitesEmDia(aceitos, papel) {
+    const ok = t => (aceitos || []).some(c => c.tipo === t && !c.revogado_em && c.versao_documento === VERSAO_CONSENTIMENTO);
+    const obrigatorios = ok('termos_de_uso') && ok('politica_de_privacidade') && ok('maioridade');
+    const nuvem = obrigatorios && ok('dados_de_criancas_na_nuvem') && (papel !== 'profissional' || ok('autorizacao_familia'));
+    const antigos = (aceitos || []).some(c => c.versao_documento !== VERSAO_CONSENTIMENTO);
+    return { obrigatorios, nuvem, antigos, ok };
+  }
   async function revogar(id) {
     await rest('consentimentos?id=eq.' + encodeURIComponent(id), { method: 'PATCH', body: { revogado_em: new Date().toISOString() }, headers: { Prefer: 'return=minimal' } });
   }
 
   return { ativa, aoMudar, carregar, usuario, token, cadastrar, entrar, sair, recuperarSenha, trocarSenha, retornoDoEmail,
-    rest, rpc, minhaConta, salvarConta, consentimentos, aceitar, revogar, VERSAO_CONSENTIMENTO, ErroNuvem };
+    rest, rpc, minhaConta, salvarConta, consentimentos, aceitar, revogar, aceitesEmDia, VERSAO_CONSENTIMENTO, ErroNuvem };
 })();

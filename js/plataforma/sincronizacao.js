@@ -219,15 +219,21 @@ const Sinc = (() => {
     const u = await Nuvem.usuario(); if (!u) return;
     const ctx = { disp: await dispositivo(), mudouPerfil: new Set(), novas: [], apagadas: [], arquivadas: [], semAcesso: [], repetir: false,
       cursor: (await DB.settings.get('nuvemCursor')) || {}, podeEnviarPara: () => false };
-    const [consent, criancas, vinculos] = await Promise.all([
+    const [consent, conta, criancas, vinculos] = await Promise.all([
       Nuvem.consentimentos(),
+      Nuvem.minhaConta().catch(() => null),
       Nuvem.rest('criancas?select=id,dados,versao,alterado_no_aparelho_em,atualizado_em&excluido_em=is.null'),
       Nuvem.rest('vinculos?select=crianca_id,papel,principal,pode_ver_progresso,pode_registrar,pode_editar&usuario_id=eq.' + u.id)
     ]);
     // Quem tem o cadastro precisa ter autorizado "dados das crianças na nuvem".
     // Convidados enviam com a autorização de quem tem o cadastro (e só o que o convite permite).
-    const autorizou = (consent || []).some(c => c.tipo === 'dados_de_criancas_na_nuvem');
-    ctx.podeEnviarPara = pr => autorizou || !pr.excluir;
+    // Aceites na versão atual dos textos (reaceite obrigatório quando mudam) e, item 13 do documento
+    // de 19/12/2026, só envia o que é do próprio cadastro com a assinatura ativa.
+    const aceites = Nuvem.aceitesEmDia(consent, (conta && conta.papel) || 'responsavel');
+    let cacheAss = null;
+    if (typeof Assinatura !== 'undefined') { try { await Assinatura.carregar(); const c = Assinatura.cache; if (c && conta && c.conta === conta.id) cacheAss = c.dados; } catch (e) { } }
+    const planoAtivo = !cacheAss || !!cacheAss.acesso;   // sem informação, quem decide é o servidor
+    ctx.podeEnviarPara = pr => aceites.obrigatorios && (pr.excluir ? (aceites.nuvem && planoAtivo) : true);
     const podeEnviar = ctx.podeEnviarPara;
     const perm = {}; (vinculos || []).forEach(v => { perm[v.crianca_id] = Permissoes.de(v); });
     const remotas = (criancas || []).filter(c => perm[c.id]);

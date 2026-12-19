@@ -36,7 +36,7 @@ const ConvitesTela = (() => {
     convite_revogado: 'cancelou um convite', vinculo_encerrado: 'encerrou um acesso', permissoes_alteradas: 'mudou permissões',
     cadastro_transferido: 'transferiu o cadastro', cadastro_transferido_por_exclusao_de_conta: 'cadastro transferido (conta apagada)', crianca_excluida: 'apagou a criança da nuvem'
   };
-  const PAPEL = { responsavel: 'responsável', profissional: 'profissional' };
+  const PAPEL = { responsavel: 'responsável legal', convidado: 'familiar ou cuidador', profissional: 'profissional' };
   const erro = err => U.toast(err && err.message ? err.message : 'Não foi possível concluir agora.', 'err', 5000);
 
   /** Janela "Quem tem acesso": pessoas, permissões, convites, histórico. onMudar é chamado ao fechar se algo mudou. */
@@ -54,7 +54,7 @@ const ConvitesTela = (() => {
       const responsaveis = pessoas.filter(p => p.papel === 'responsavel' && !p.principal);
 
       const linhaPessoa = p => {
-        const editavel = perm.administrar && p.papel === 'profissional' && !p.principal && !p.voce;
+        const editavel = perm.administrar && (p.papel === 'profissional' || p.papel === 'convidado') && !p.principal && !p.voce;
         const chk = (k, l) => `<label class="row" style="gap:6px;align-items:center;min-height:40px"><input type="checkbox" data-perm="${k}" ${p['pode_' + k] ? 'checked' : ''}> ${l}</label>`;
         return `<li data-u="${e(p.usuario_id)}" style="padding:10px 0;border-bottom:1px solid var(--border)">
           <b>${e(p.nome)}</b>${p.voce ? ' <span class="pill info">você</span>' : ''}${p.principal ? ' <span class="pill ok">dono do cadastro</span>' : ''}
@@ -115,15 +115,17 @@ const ConvitesTela = (() => {
       area.innerHTML = `<div class="card" style="margin-top:12px"><h4>Novo convite</h4>
         <fieldset style="border:0;padding:0"><legend class="small">A pessoa entra como</legend>
           <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="radio" name="cv-papel" value="profissional" checked> Profissional</label>
-          <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="radio" name="cv-papel" value="responsavel"> Responsável (acesso completo)</label></fieldset>
-        <div id="cv-perms"><p class="small" style="margin:6px 0 0">O profissional pode:</p>
+          <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="radio" name="cv-papel" value="convidado"> Familiar ou cuidador (avós, babá…)</label>
+          <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="radio" name="cv-papel" value="responsavel"> Outro responsável legal (acesso completo)</label></fieldset>
+        <p class="small muted" style="margin:4px 0">Só um responsável legal pode receber o cadastro da criança se a sua conta for apagada.</p>
+        <div id="cv-perms"><p class="small" style="margin:6px 0 0">A pessoa pode:</p>
           <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="cv-ver" checked> Ver o progresso e os relatórios</label>
           <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="cv-reg"> Jogar com a criança e registrar respostas</label>
           <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="cv-edit"> Mudar configurações do perfil</label></div>
         <div class="field"><label for="cv-dias">Validade do código</label><select id="cv-dias"><option value="1">1 dia</option><option value="7" selected>7 dias</option><option value="15">15 dias</option><option value="30">30 dias</option></select></div>
         <button class="btn small" id="cv-criar">Criar código</button></div>`;
       const perms = U.$('#cv-perms', area);
-      U.$$('input[name=cv-papel]', area).forEach(r => r.onchange = () => { perms.hidden = U.$('input[name=cv-papel]:checked', area).value !== 'profissional'; });
+      U.$$('input[name=cv-papel]', area).forEach(r => r.onchange = () => { perms.hidden = U.$('input[name=cv-papel]:checked', area).value === 'responsavel'; });
       U.$('#cv-criar', area).onclick = async ev => {
         const papel = U.$('input[name=cv-papel]:checked', area).value, dias = +U.$('#cv-dias', area).value;
         const b = ev.currentTarget; b.disabled = true;

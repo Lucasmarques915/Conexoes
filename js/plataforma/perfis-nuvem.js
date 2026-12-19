@@ -24,7 +24,7 @@ const Permissoes = (() => {
       excluir: !!v.principal          // apagar o cadastro da nuvem
     };
   }
-  const PAPEL = { responsavel: 'Responsável', profissional: 'Profissional' };
+  const PAPEL = { responsavel: 'Responsável legal', convidado: 'Familiar ou cuidador', profissional: 'Profissional' };
   /** Frases curtas para a tela. */
   function descrever(v) {
     const p = de(v), itens = [];
@@ -73,8 +73,8 @@ const PerfisNuvem = (() => {
   }
 
   async function temAutorizacao() {
-    const c = await Nuvem.consentimentos();
-    return c.some(x => x.tipo === 'dados_de_criancas_na_nuvem');
+    const [c, conta] = await Promise.all([Nuvem.consentimentos(), Nuvem.minhaConta().catch(() => null)]);
+    return Nuvem.aceitesEmDia(c, (conta && conta.papel) || 'responsavel').nuvem;
   }
 
   /** Envia (ou atualiza) a cópia do perfil na nuvem. Devolve o perfil local atualizado. */
@@ -89,7 +89,7 @@ const PerfisNuvem = (() => {
       if (d && !d.acesso) throw new Nuvem.ErroNuvem('Para enviar crianças para a nuvem, é preciso uma assinatura ativa.', 'sem_plano', 0);
       if (d && d.limite_criancas && d.criancas_no_cadastro >= d.limite_criancas) throw new Nuvem.ErroNuvem(`O plano ${d.nome_plano} permite até ${d.limite_criancas} crianças no seu cadastro.`, 'limite', 0);
     }
-    if (!(await temAutorizacao())) throw new Nuvem.ErroNuvem('Para enviar, autorize antes “Dados das crianças na nuvem”.', 'sem_consentimento', 0);
+    if (!(await temAutorizacao())) throw new Nuvem.ErroNuvem('Para enviar, aceite os textos atuais e autorize “Dados das crianças na nuvem” na aba Conta.', 'sem_consentimento', 0);
     const { dados, tamanho } = preparar(p);
     if (tamanho > LIMITE) throw new Nuvem.ErroNuvem('Este perfil ficou grande demais para enviar.', 'grande', 0);
     const agora = new Date().toISOString();
@@ -139,5 +139,19 @@ const PerfisNuvem = (() => {
     return p;
   }
 
-  return { uuid, preparar, situacao, temAutorizacao, enviar, listar, acessos, apagarDaNuvem };
+  /** Item 5: apaga da nuvem as crianças em que esta conta é dona do cadastro. O aparelho fica com tudo. */
+  async function apagarMinhasDaNuvem() {
+    const u = await Nuvem.usuario(); if (!u) return 0;
+    const minhas = (await listar()).filter(c => c.vinculo && c.vinculo.principal);
+    const locais = await DB.profiles.all();
+    let n = 0;
+    for (const c of minhas) {
+      const r = await Nuvem.rest('criancas?id=eq.' + c.id + '&select=id', { method: 'DELETE', headers: { Prefer: 'return=representation' } });
+      if (r && r.length) n++;
+      const p = locais.find(x => x.nuvem && x.nuvem.id === c.id);
+      if (p) { delete p.nuvem; await DB.silencioso.put('profiles', p); await DB.silencioso.del('settings', 'nuvemBase:' + p.id); }
+    }
+    return n;
+  }
+  return { uuid, preparar, situacao, temAutorizacao, enviar, listar, acessos, apagarDaNuvem, apagarMinhasDaNuvem };
 })();

@@ -37,13 +37,15 @@ async def main():
     sb = Falso()
     lia = novo_usuario(sb, 'lia@teste.local', 'Lia', 'responsavel')
     gil = novo_usuario(sb, 'gil@teste.local', 'Gil', 'profissional')
+    sb.consent.extend([{'id': str(uuid.uuid4()), 'tipo': t, 'usuario_id': gil, 'aceito_em': '2026-12-19T10:00:00Z', 'revogado_em': None, 'versao_documento': 'rascunho-2026-12b'}
+                       for t in ('termos_de_uso', 'politica_de_privacidade', 'maioridade')])
     sb.assinaturas[lia] = {'status': 'cortesia', 'plano': 'familia', 'ciclo': None}
     erros = []
     async with async_playwright() as pw:
         b = await pw.chromium.launch()
         # ---------- aparelho A: cria e envia ----------
         ctxA, A = await aparelho(b, sb, 'lia@teste.local', erros)
-        await A.evaluate("Nuvem.aceitar(['termos_de_uso','politica_de_privacidade','dados_de_criancas_na_nuvem'])")
+        await A.evaluate("Nuvem.aceitar(['termos_de_uso','politica_de_privacidade','maioridade','dados_de_criancas_na_nuvem','autorizacao_familia'])")
         pa = await A.evaluate("""(async()=>{
           const id = await DB.profiles.save({name:'Teo Teste', age:7, xp:10, stars:5, starsSpent:0, medals:[{id:'m1'}], avatar:{}, foto:'data:image/png;base64,AAAA', lastActive: Date.now()});
           await DB.settings.set('diary:'+id, [{id:1, e:'feliz'}]);

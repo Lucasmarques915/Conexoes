@@ -250,7 +250,7 @@ class Falso:
         if nome == 'alterar_permissoes':
             if not s.adm(a['p_crianca'], uid): return await erro('Sem permissão.')
             v = s.vinc(a['p_crianca'], a['p_usuario'])
-            if not v or v['papel'] != 'profissional' or v['principal']: return await erro('Só é possível ajustar permissões de profissionais convidados.')
+            if not v or v['papel'] not in ('profissional', 'convidado') or v['principal']: return await erro('Só é possível ajustar permissões de profissionais e familiares convidados.')
             v.update(pode_ver_progresso=a['p_ver'], pode_registrar=a['p_registrar'], pode_editar=a['p_editar'])
             s.registrar(uid, 'permissoes_alteradas', a['p_crianca'], a['p_usuario']); return await resp(200, None)
         if nome == 'encerrar_vinculo':

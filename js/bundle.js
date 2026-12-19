@@ -716,7 +716,9 @@ const Plataforma = (() => {
 
 const Nuvem = (() => {
   const CHAVE = 'nuvemSessao';
-  const VERSAO_CONSENTIMENTO = 'rascunho-2026-12';
+  // Versão dos textos de aceite. Tem que ser igual a private.versao_textos no banco (migração 5).
+  // Ao publicar o texto revisado pelo advogado: trocar aqui e no banco (ex.: 'v1.0-2026-12').
+  const VERSAO_CONSENTIMENTO = 'rascunho-2026-12b';
   let sessao = null, carregada = false;
   const ouvintes = new Set();
 
@@ -881,12 +883,20 @@ const Nuvem = (() => {
     const linhas = tipos.map(tipo => ({ tipo, versao_documento: VERSAO_CONSENTIMENTO }));
     await rest('consentimentos', { method: 'POST', body: linhas, headers: { Prefer: 'return=minimal' } });
   }
+  /** Situação dos aceites na versão atual. papel: 'responsavel' | 'profissional'. */
+  function aceitesEmDia(aceitos, papel) {
+    const ok = t => (aceitos || []).some(c => c.tipo === t && !c.revogado_em && c.versao_documento === VERSAO_CONSENTIMENTO);
+    const obrigatorios = ok('termos_de_uso') && ok('politica_de_privacidade') && ok('maioridade');
+    const nuvem = obrigatorios && ok('dados_de_criancas_na_nuvem') && (papel !== 'profissional' || ok('autorizacao_familia'));
+    const antigos = (aceitos || []).some(c => c.versao_documento !== VERSAO_CONSENTIMENTO);
+    return { obrigatorios, nuvem, antigos, ok };
+  }
   async function revogar(id) {
     await rest('consentimentos?id=eq.' + encodeURIComponent(id), { method: 'PATCH', body: { revogado_em: new Date().toISOString() }, headers: { Prefer: 'return=minimal' } });
   }
 
   return { ativa, aoMudar, carregar, usuario, token, cadastrar, entrar, sair, recuperarSenha, trocarSenha, retornoDoEmail,
-    rest, rpc, minhaConta, salvarConta, consentimentos, aceitar, revogar, VERSAO_CONSENTIMENTO, ErroNuvem };
+    rest, rpc, minhaConta, salvarConta, consentimentos, aceitar, revogar, aceitesEmDia, VERSAO_CONSENTIMENTO, ErroNuvem };
 })();
 
 ;
@@ -1013,7 +1023,7 @@ const Permissoes = (() => {
       excluir: !!v.principal          // apagar o cadastro da nuvem
     };
   }
-  const PAPEL = { responsavel: 'Responsável', profissional: 'Profissional' };
+  const PAPEL = { responsavel: 'Responsável legal', convidado: 'Familiar ou cuidador', profissional: 'Profissional' };
   /** Frases curtas para a tela. */
   function descrever(v) {
     const p = de(v), itens = [];
@@ -1062,8 +1072,8 @@ const PerfisNuvem = (() => {
   }
 
   async function temAutorizacao() {
-    const c = await Nuvem.consentimentos();
-    return c.some(x => x.tipo === 'dados_de_criancas_na_nuvem');
+    const [c, conta] = await Promise.all([Nuvem.consentimentos(), Nuvem.minhaConta().catch(() => null)]);
+    return Nuvem.aceitesEmDia(c, (conta && conta.papel) || 'responsavel').nuvem;
   }
 
   /** Envia (ou atualiza) a cópia do perfil na nuvem. Devolve o perfil local atualizado. */
@@ -1078,7 +1088,7 @@ const PerfisNuvem = (() => {
       if (d && !d.acesso) throw new Nuvem.ErroNuvem('Para enviar crianças para a nuvem, é preciso uma assinatura ativa.', 'sem_plano', 0);
       if (d && d.limite_criancas && d.criancas_no_cadastro >= d.limite_criancas) throw new Nuvem.ErroNuvem(`O plano ${d.nome_plano} permite até ${d.limite_criancas} crianças no seu cadastro.`, 'limite', 0);
     }
-    if (!(await temAutorizacao())) throw new Nuvem.ErroNuvem('Para enviar, autorize antes “Dados das crianças na nuvem”.', 'sem_consentimento', 0);
+    if (!(await temAutorizacao())) throw new Nuvem.ErroNuvem('Para enviar, aceite os textos atuais e autorize “Dados das crianças na nuvem” na aba Conta.', 'sem_consentimento', 0);
     const { dados, tamanho } = preparar(p);
     if (tamanho > LIMITE) throw new Nuvem.ErroNuvem('Este perfil ficou grande demais para enviar.', 'grande', 0);
     const agora = new Date().toISOString();
@@ -1128,7 +1138,21 @@ const PerfisNuvem = (() => {
     return p;
   }
 
-  return { uuid, preparar, situacao, temAutorizacao, enviar, listar, acessos, apagarDaNuvem };
+  /** Item 5: apaga da nuvem as crianças em que esta conta é dona do cadastro. O aparelho fica com tudo. */
+  async function apagarMinhasDaNuvem() {
+    const u = await Nuvem.usuario(); if (!u) return 0;
+    const minhas = (await listar()).filter(c => c.vinculo && c.vinculo.principal);
+    const locais = await DB.profiles.all();
+    let n = 0;
+    for (const c of minhas) {
+      const r = await Nuvem.rest('criancas?id=eq.' + c.id + '&select=id', { method: 'DELETE', headers: { Prefer: 'return=representation' } });
+      if (r && r.length) n++;
+      const p = locais.find(x => x.nuvem && x.nuvem.id === c.id);
+      if (p) { delete p.nuvem; await DB.silencioso.put('profiles', p); await DB.silencioso.del('settings', 'nuvemBase:' + p.id); }
+    }
+    return n;
+  }
+  return { uuid, preparar, situacao, temAutorizacao, enviar, listar, acessos, apagarDaNuvem, apagarMinhasDaNuvem };
 })();
 
 ;
@@ -1354,15 +1378,21 @@ const Sinc = (() => {
     const u = await Nuvem.usuario(); if (!u) return;
     const ctx = { disp: await dispositivo(), mudouPerfil: new Set(), novas: [], apagadas: [], arquivadas: [], semAcesso: [], repetir: false,
       cursor: (await DB.settings.get('nuvemCursor')) || {}, podeEnviarPara: () => false };
-    const [consent, criancas, vinculos] = await Promise.all([
+    const [consent, conta, criancas, vinculos] = await Promise.all([
       Nuvem.consentimentos(),
+      Nuvem.minhaConta().catch(() => null),
       Nuvem.rest('criancas?select=id,dados,versao,alterado_no_aparelho_em,atualizado_em&excluido_em=is.null'),
       Nuvem.rest('vinculos?select=crianca_id,papel,principal,pode_ver_progresso,pode_registrar,pode_editar&usuario_id=eq.' + u.id)
     ]);
     // Quem tem o cadastro precisa ter autorizado "dados das crianças na nuvem".
     // Convidados enviam com a autorização de quem tem o cadastro (e só o que o convite permite).
-    const autorizou = (consent || []).some(c => c.tipo === 'dados_de_criancas_na_nuvem');
-    ctx.podeEnviarPara = pr => autorizou || !pr.excluir;
+    // Aceites na versão atual dos textos (reaceite obrigatório quando mudam) e, item 13 do documento
+    // de 19/12/2026, só envia o que é do próprio cadastro com a assinatura ativa.
+    const aceites = Nuvem.aceitesEmDia(consent, (conta && conta.papel) || 'responsavel');
+    let cacheAss = null;
+    if (typeof Assinatura !== 'undefined') { try { await Assinatura.carregar(); const c = Assinatura.cache; if (c && conta && c.conta === conta.id) cacheAss = c.dados; } catch (e) { } }
+    const planoAtivo = !cacheAss || !!cacheAss.acesso;   // sem informação, quem decide é o servidor
+    ctx.podeEnviarPara = pr => aceites.obrigatorios && (pr.excluir ? (aceites.nuvem && planoAtivo) : true);
     const podeEnviar = ctx.podeEnviarPara;
     const perm = {}; (vinculos || []).forEach(v => { perm[v.crianca_id] = Permissoes.de(v); });
     const remotas = (criancas || []).filter(c => perm[c.id]);
@@ -1505,7 +1535,7 @@ const ConvitesTela = (() => {
     convite_revogado: 'cancelou um convite', vinculo_encerrado: 'encerrou um acesso', permissoes_alteradas: 'mudou permissões',
     cadastro_transferido: 'transferiu o cadastro', cadastro_transferido_por_exclusao_de_conta: 'cadastro transferido (conta apagada)', crianca_excluida: 'apagou a criança da nuvem'
   };
-  const PAPEL = { responsavel: 'responsável', profissional: 'profissional' };
+  const PAPEL = { responsavel: 'responsável legal', convidado: 'familiar ou cuidador', profissional: 'profissional' };
   const erro = err => U.toast(err && err.message ? err.message : 'Não foi possível concluir agora.', 'err', 5000);
 
   /** Janela "Quem tem acesso": pessoas, permissões, convites, histórico. onMudar é chamado ao fechar se algo mudou. */
@@ -1523,7 +1553,7 @@ const ConvitesTela = (() => {
       const responsaveis = pessoas.filter(p => p.papel === 'responsavel' && !p.principal);
 
       const linhaPessoa = p => {
-        const editavel = perm.administrar && p.papel === 'profissional' && !p.principal && !p.voce;
+        const editavel = perm.administrar && (p.papel === 'profissional' || p.papel === 'convidado') && !p.principal && !p.voce;
         const chk = (k, l) => `<label class="row" style="gap:6px;align-items:center;min-height:40px"><input type="checkbox" data-perm="${k}" ${p['pode_' + k] ? 'checked' : ''}> ${l}</label>`;
         return `<li data-u="${e(p.usuario_id)}" style="padding:10px 0;border-bottom:1px solid var(--border)">
           <b>${e(p.nome)}</b>${p.voce ? ' <span class="pill info">você</span>' : ''}${p.principal ? ' <span class="pill ok">dono do cadastro</span>' : ''}
@@ -1584,15 +1614,17 @@ const ConvitesTela = (() => {
       area.innerHTML = `<div class="card" style="margin-top:12px"><h4>Novo convite</h4>
         <fieldset style="border:0;padding:0"><legend class="small">A pessoa entra como</legend>
           <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="radio" name="cv-papel" value="profissional" checked> Profissional</label>
-          <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="radio" name="cv-papel" value="responsavel"> Responsável (acesso completo)</label></fieldset>
-        <div id="cv-perms"><p class="small" style="margin:6px 0 0">O profissional pode:</p>
+          <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="radio" name="cv-papel" value="convidado"> Familiar ou cuidador (avós, babá…)</label>
+          <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="radio" name="cv-papel" value="responsavel"> Outro responsável legal (acesso completo)</label></fieldset>
+        <p class="small muted" style="margin:4px 0">Só um responsável legal pode receber o cadastro da criança se a sua conta for apagada.</p>
+        <div id="cv-perms"><p class="small" style="margin:6px 0 0">A pessoa pode:</p>
           <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="cv-ver" checked> Ver o progresso e os relatórios</label>
           <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="cv-reg"> Jogar com a criança e registrar respostas</label>
           <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="cv-edit"> Mudar configurações do perfil</label></div>
         <div class="field"><label for="cv-dias">Validade do código</label><select id="cv-dias"><option value="1">1 dia</option><option value="7" selected>7 dias</option><option value="15">15 dias</option><option value="30">30 dias</option></select></div>
         <button class="btn small" id="cv-criar">Criar código</button></div>`;
       const perms = U.$('#cv-perms', area);
-      U.$$('input[name=cv-papel]', area).forEach(r => r.onchange = () => { perms.hidden = U.$('input[name=cv-papel]:checked', area).value !== 'profissional'; });
+      U.$$('input[name=cv-papel]', area).forEach(r => r.onchange = () => { perms.hidden = U.$('input[name=cv-papel]:checked', area).value === 'responsavel'; });
       U.$('#cv-criar', area).onclick = async ev => {
         const papel = U.$('input[name=cv-papel]:checked', area).value, dias = +U.$('#cv-dias', area).value;
         const b = ev.currentTarget; b.disabled = true;
@@ -1790,7 +1822,7 @@ const AssinaturaTela = (() => {
     } else {
       // antes dos planos, os aceites obrigatórios (termos e privacidade)
       const aceitos = await Nuvem.consentimentos().catch(() => null);
-      if (aceitos && !['termos_de_uso', 'politica_de_privacidade'].every(t => aceitos.some(c => c.tipo === t))) {
+      if (aceitos && !Nuvem.aceitesEmDia(aceitos).obrigatorios) {   // aceites da versão atual (reaceite quando os textos mudam)
         box.innerHTML = `<div id="ac-conta"></div>${rodape}`;
         await ContaTela.tab(U.$('#ac-conta', box), () => screen(root));
         const pais0 = U.$('#ac-pais', box); if (pais0) pais0.onclick = () => App.go('parent');
@@ -1830,7 +1862,15 @@ const AssinaturaTela = (() => {
       U.$$('[data-plano]', box).forEach(b => b.onclick = async () => {
         const p = planos.find(x => x.codigo === b.dataset.plano), preco = ciclo === 'anual' ? p.preco_anual : p.preco_mensal;
         const quando = teste ? `A primeira cobrança de ${real(preco)} será em ${data(Date.now() + 5 * 864e5)}, se você não cancelar antes.` : `A cobrança de ${real(preco)} acontece hoje.`;
-        const ok = await U.confirm(`Plano ${p.nome} — ${ciclo}`, `Você vai para a página de pagamento do Asaas para informar o cartão. ${quando} Depois a cobrança se repete a cada ${ciclo === 'anual' ? 'ano' : 'mês'}. Dá para cancelar a qualquer momento na aba ☁️ Conta.`, 'Ir para o pagamento');
+        // Item 9: valor, data da 1ª cobrança, renovação automática e cancelamento em destaque, antes do cartão.
+        const per = ciclo === 'anual' ? 'ano' : 'mês';
+        const ok = await U.modal({ title: `Plano ${p.nome} — ${ciclo}`, body: `<ul style="padding-left:18px;line-height:1.6">
+            <li>Valor: <b>${real(preco)} por ${per}</b>.</li>
+            <li>${teste ? `Primeira cobrança: <b>${data(Date.now() + 5 * 864e5)}</b> (6º dia). Cancelando antes, nada é cobrado.` : '<b>Cobrança hoje</b> (o teste grátis já foi usado).'}</li>
+            <li><b>Renovação automática</b> a cada ${per}, até você cancelar.</li>
+            <li>Cancelamento a qualquer momento na aba <b>☁️ Conta</b>. Em até 7 dias da primeira cobrança, o valor é devolvido.</li></ul>
+          <p class="small muted">O cartão é informado na página segura do Asaas; o Conexões não recebe os dados do cartão. <a href="termos.html#termos" target="_blank" rel="noopener">Termos de Uso</a></p>`,
+          buttons: [{ label: 'Voltar', value: false, cls: 'secondary' }, { label: 'Ir para o pagamento', value: true }] });
         if (!ok) return;
         b.disabled = true; b.textContent = 'Abrindo o pagamento…';
         try { await Assinatura.assinar(p.codigo, ciclo); } catch (err) { b.disabled = false; b.textContent = teste ? 'Começar 5 dias grátis' : 'Assinar'; U.toast(err.message, 'err', 5000); }
@@ -1906,14 +1946,22 @@ const ContaTela = (() => {
 
   const PAPEL = { responsavel: 'Responsável (mãe, pai ou cuidador)', profissional: 'Profissional (terapeuta, psicólogo, professor)' };
 
+  // Textos curtos da Seção 1 do documento ajustado (19/12/2026). Íntegra em termos.html.
   const TEXTOS = {
-    termos_de_uso: { titulo: 'Termos de uso', obrigatorio: true,
-      texto: 'O Conexões é uma ferramenta de apoio ao desenvolvimento de habilidades sociais. Ele não faz diagnóstico e não substitui avaliação nem acompanhamento profissional. Cada pessoa é responsável pela própria conta e pelo sigilo da senha.' },
-    politica_de_privacidade: { titulo: 'Política de privacidade', obrigatorio: true,
-      texto: 'Guardamos o seu nome, e-mail e tipo de conta para o login funcionar. Os dados ficam no Supabase, na região de São Paulo. Fotos e gravações de voz nunca saem do aparelho. Ninguém pesquisa crianças: só vê quem você convidar. Você pode pedir acesso, correção ou exclusão dos seus dados a qualquer momento.' },
-    dados_de_criancas_na_nuvem: { titulo: 'Dados das crianças na nuvem', obrigatorio: false,
-      texto: 'Como responsável legal (ou profissional autorizado pela família), autorizo guardar na nuvem o perfil e o progresso das crianças que eu cadastrar, para acessar em outros aparelhos e compartilhar com quem eu convidar. Posso retirar esta autorização quando quiser. Sem ela, os dados continuam só no aparelho.' }
+    termos_de_uso: { titulo: 'Termos de Uso', obrigatorio: true, link: 'termos.html#termos',
+      texto: 'O Conexões é uma ferramenta de apoio ao desenvolvimento de habilidades sociais para crianças e adolescentes. Ele não realiza diagnóstico, não constitui tratamento e não substitui avaliação nem acompanhamento profissional. A conta é pessoal, destinada a maiores de 18 anos, e cada usuário é responsável pela própria conta e pelo sigilo da senha.' },
+    politica_de_privacidade: { titulo: 'Política de Privacidade', obrigatorio: true, link: 'termos.html#privacidade',
+      texto: 'Coletamos seus dados cadastrais (nome, e-mail e tipo de conta), registros de acesso e informações de assinatura para viabilizar o login, a segurança e o funcionamento do serviço. Os dados na nuvem são armazenados no Supabase, na região de São Paulo. Fotos, gravações de voz e histórias com fotos permanecem exclusivamente no seu aparelho. Não existe busca pública de crianças: apenas pessoas convidadas têm acesso. Você pode exercer seus direitos de acesso, correção, portabilidade ou exclusão a qualquer momento.' },
+    maioridade: { titulo: 'Maioridade', obrigatorio: true, rotulo: 'Confirmo que tenho 18 anos ou mais',
+      texto: 'A conta do Conexões é pessoal e só pode ser criada por maiores de 18 anos.' },
+    dados_de_criancas_na_nuvem: { titulo: 'Dados das crianças na nuvem', obrigatorio: false, link: 'termos.html#privacidade',
+      texto: 'Como responsável legal (ou profissional com autorização comprovada da família), autorizo o armazenamento na nuvem do perfil, do progresso e das atividades das crianças que eu cadastrar, para acesso em outros aparelhos e compartilhamento com pessoas que eu convidar. Posso retirar esta autorização quando quiser; sem ela, os dados permanecem apenas no aparelho.' },
+    autorizacao_familia: { titulo: 'Autorização da família', obrigatorio: false, so: 'profissional', rotulo: 'Declaro que tenho autorização expressa e documentada',
+      texto: 'Como profissional, declaro que tenho autorização expressa e documentada do responsável legal de cada criança que eu enviar para a nuvem.' }
   };
+  const OBRIGATORIOS = ['termos_de_uso', 'politica_de_privacidade', 'maioridade'];
+  const linkIntegra = d => d.link ? ` <a href="${d.link}" target="_blank" rel="noopener">Ler a íntegra</a>` : '';
+
 
   function erro(err) { U.toast(err && err.message ? err.message : 'Não foi possível concluir agora.', 'err', 5000); }
   async function ocupado(btn, fn) {
@@ -1943,6 +1991,8 @@ const ContaTela = (() => {
         <div class="field"><label for="c-senha">Senha (mínimo 8 caracteres)</label><input id="c-senha" type="password" autocomplete="new-password" minlength="8" required></div>
         <fieldset class="field" style="border:0;padding:0"><legend class="s-label">Você vai usar como</legend>
           ${Object.entries(PAPEL).map(([k, l], i) => `<label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="radio" name="c-papel" value="${k}" ${i === 0 ? 'checked' : ''}> ${e(l)}</label>`).join('')}</fieldset>
+        <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="c-maior"> Confirmo que tenho 18 anos ou mais</label>
+        <p class="small muted">Ao criar a conta, você vai ler e aceitar os <a href="termos.html#termos" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="termos.html#privacidade" target="_blank" rel="noopener">Política de Privacidade</a>.</p>
         <button class="btn" type="submit">Criar conta</button></form>`;
     else form = `<form id="f-esqueci" novalidate><p class="small">Informe o e-mail da conta. Enviaremos um link para criar uma nova senha.</p>
         <div class="field"><label for="c-email">E-mail</label><input id="c-email" type="email" autocomplete="email" inputmode="email" required></div>
@@ -1967,6 +2017,7 @@ const ContaTela = (() => {
           if (typeof Sinc !== 'undefined') Sinc.agendar(800);
           avisoEmail = ''; U.toast('Você entrou na sua conta.', 'ok'); redraw();
         } else if (modo === 'criar') {
+          if (!U.$('#c-maior', f).checked) return U.toast('A conta é só para maiores de 18 anos. Confirme a sua idade para continuar.', 'err', 5000);
           const papel = (U.$('input[name=c-papel]:checked', f) || {}).value;
           const r = await ocupado(btn, () => Nuvem.cadastrar({ nome: U.$('#c-nome', f).value, email, senha: U.$('#c-senha', f).value, papel }));
           if (r.conectado) { avisoEmail = ''; U.toast('Conta criada.', 'ok'); }
@@ -1988,12 +2039,17 @@ const ContaTela = (() => {
     catch (err) { falha = err; }
     if (falha && falha.codigo === 'sessao') { avisoEmail = falha.message; return redraw(); }
 
-    const tem = t => aceitos.some(c => c.tipo === t);
-    const faltam = Object.keys(TEXTOS).filter(t => TEXTOS[t].obrigatorio && !tem(t));
+    const papel = (conta && conta.papel) || 'responsavel';
+    const sit = Nuvem.aceitesEmDia(aceitos, papel);
+    const tem = t => sit.ok(t);
+    const relevante = t => !TEXTOS[t].so || TEXTOS[t].so === papel;
+    const faltam = OBRIGATORIOS.filter(t => !tem(t));
+    const caixa = (t, d) => `<div style="margin:12px 0"><b>${e(d.titulo)}</b><p class="small">${e(d.texto)}${linkIntegra(d)}</p>
+          <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" data-c="${t}"> ${e(d.rotulo || (d.obrigatorio ? 'Li e aceito' : 'Autorizo (opcional)'))}</label></div>`;
     const consentHtml = faltam.length ? `<div class="card" style="border-left:4px solid #f2b84b">
-        <h3>Antes de continuar</h3><p class="small muted">Rascunho para testes: o texto final será revisado antes da versão oficial.</p>
-        ${Object.entries(TEXTOS).filter(([t]) => !tem(t)).map(([t, d]) => `<div style="margin:12px 0"><b>${e(d.titulo)}</b><p class="small">${e(d.texto)}</p>
-          <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" data-c="${t}"> ${d.obrigatorio ? 'Li e aceito' : 'Autorizo (opcional)'}</label></div>`).join('')}
+        <h3>${sit.antigos ? 'Os textos foram atualizados' : 'Antes de continuar'}</h3>
+        <p class="small muted">${sit.antigos ? 'Leia e aceite a nova versão para continuar. Até lá, nenhum dado das crianças vai para a nuvem.' : 'Rascunho para testes: o texto final será revisado antes da versão oficial.'}</p>
+        ${Object.entries(TEXTOS).filter(([t]) => relevante(t) && !tem(t)).map(([t, d]) => caixa(t, d)).join('')}
         <button class="btn" id="c-aceitar">Continuar</button></div>` : '';
 
     // Um aceite por documento (o mais recente). O histórico continua guardado no banco.
@@ -2001,9 +2057,10 @@ const ContaTela = (() => {
     aceitos.forEach(c => { (porTipo[c.tipo] = porTipo[c.tipo] || []).push(c); });
     const unicos = Object.values(porTipo).map(l => l.reduce((a, b) => (a.aceito_em >= b.aceito_em ? a : b)));
     const lista = unicos.length ? `<ul class="list-clean">${unicos.map(c => `<li class="row" style="gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap">
-        <span>✅ ${e((TEXTOS[c.tipo] || {}).titulo || c.tipo)} <span class="small muted">· ${new Date(c.aceito_em).toLocaleDateString('pt-BR')}</span></span>
-        ${TEXTOS[c.tipo] && !TEXTOS[c.tipo].obrigatorio ? `<button class="btn secondary small" data-rev="${e(c.tipo)}">Retirar</button>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">Nenhum aceite registrado.</p>';
-    const opcionalFaltando = !faltam.length && !tem('dados_de_criancas_na_nuvem');
+        <span>${tem(c.tipo) ? '✅' : '⚠️'} ${e((TEXTOS[c.tipo] || {}).titulo || c.tipo)} <span class="small muted">· ${new Date(c.aceito_em).toLocaleDateString('pt-BR')}${tem(c.tipo) ? '' : ' · versão anterior'}</span></span>
+        ${TEXTOS[c.tipo] && !TEXTOS[c.tipo].obrigatorio ? `<button class="btn secondary small" data-rev="${e(c.tipo)}">Retirar</button>` : ''}</li>`).join('')}</ul>
+        <p class="small"><a href="termos.html" target="_blank" rel="noopener">Ler os Termos de Uso e a Política de Privacidade completos</a></p>` : '<p class="small muted">Nenhum aceite registrado.</p>';
+    const opcionalFaltando = !faltam.length && !sit.nuvem;
 
     body.innerHTML = `${falha ? `<div class="card" role="alert"><p>${e(falha.message)}</p></div>` : ''}${consentHtml}
       <div class="grid grid-2">
@@ -2018,11 +2075,14 @@ const ContaTela = (() => {
       <div class="card"><h3>Aceites</h3>${lista}
         ${opcionalFaltando ? '<button class="btn secondary small" id="c-opcional">Autorizar dados das crianças na nuvem</button>' : ''}
         <h3 style="margin-top:16px">Segurança</h3>
-        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn secondary small" id="c-trocar">Trocar senha</button><button class="btn secondary small" id="c-sair">Sair desta conta</button></div></div>
+        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn secondary small" id="c-trocar">Trocar senha</button><button class="btn secondary small" id="c-sair">Sair desta conta</button></div>
+        <h3 style="margin-top:16px">Seus dados</h3>
+        <p class="small muted">Baixe uma cópia de tudo o que a sua conta guarda na nuvem: conta, aceites, assinatura, crianças (perfil, progresso, diário e demais atividades) e as suas anotações de atendimento.</p>
+        <button class="btn secondary small" id="c-exportar">Exportar meus dados</button></div>
       </div><div id="c-assinatura"></div><div id="c-criancas"></div><div id="c-convite"></div>`;
     if (!faltam.length && !falha) {
       AssinaturaTela.quadro(U.$('#c-assinatura', body), redraw);
-      secaoCriancas(U.$('#c-criancas', body), u, redraw, tem('dados_de_criancas_na_nuvem'));
+      secaoCriancas(U.$('#c-criancas', body), u, redraw, sit.nuvem);
       ConvitesTela.quadroAceitar(U.$('#c-convite', body), redraw);
     }
 
@@ -2040,22 +2100,43 @@ const ContaTela = (() => {
     const ac = U.$('#c-aceitar', body);
     if (ac) ac.onclick = async () => {
       const marcados = U.$$('input[data-c]:checked', body).map(i => i.dataset.c);
-      if (faltam.some(t => !marcados.includes(t))) return U.toast('Para usar a conta, aceite os termos de uso e a política de privacidade.', 'err', 5000);
-      try { await ocupado(ac, () => Nuvem.aceitar(marcados)); U.toast('Aceite registrado.', 'ok'); redraw(); } catch (err) { erro(err); }
+      if (faltam.some(t => !marcados.includes(t))) return U.toast('Para usar a conta, aceite os Termos de Uso, a Política de Privacidade e confirme que tem 18 anos ou mais.', 'err', 6000);
+      if (papel === 'profissional' && marcados.includes('dados_de_criancas_na_nuvem') && !marcados.includes('autorizacao_familia') && !tem('autorizacao_familia'))
+        return U.toast('Profissionais: para enviar crianças para a nuvem, marque também a declaração de autorização da família.', 'err', 6000);
+      try { await ocupado(ac, () => Nuvem.aceitar(marcados)); U.toast('Aceite registrado.', 'ok'); if (typeof Sinc !== 'undefined') Sinc.agendar(800); redraw(); } catch (err) { erro(err); }
     };
     const op = U.$('#c-opcional', body);
     if (op) op.onclick = async () => {
-      const ok = await U.confirm(TEXTOS.dados_de_criancas_na_nuvem.titulo, TEXTOS.dados_de_criancas_na_nuvem.texto, 'Autorizo');
-      if (!ok) return;
-      try { await Nuvem.aceitar(['dados_de_criancas_na_nuvem']); U.toast('Autorização registrada.', 'ok'); redraw(); } catch (err) { erro(err); }
+      const itens = ['dados_de_criancas_na_nuvem'].concat(papel === 'profissional' ? ['autorizacao_familia'] : []).filter(t => !tem(t));
+      const marcados = await U.modal({ title: TEXTOS.dados_de_criancas_na_nuvem.titulo,
+        body: itens.map(t => caixa(t, Object.assign({}, TEXTOS[t], { rotulo: TEXTOS[t].rotulo || 'Autorizo' }))).join(''),
+        buttons: [{ label: 'Cancelar', value: null, cls: 'secondary' }, { label: 'Confirmar', value: b => U.$$('input[data-c]:checked', b).map(i => i.dataset.c),
+          validate: b => { const ok = itens.every(t => U.$('input[data-c="' + t + '"]', b).checked); if (!ok) U.toast(itens.length > 1 ? 'Marque as duas opções para continuar.' : 'Marque a autorização para continuar.', 'err'); return ok; } }] });
+      if (!marcados) return;
+      try { await Nuvem.aceitar(marcados); U.toast('Autorização registrada.', 'ok'); if (typeof Sinc !== 'undefined') Sinc.agendar(800); redraw(); } catch (err) { erro(err); }
     };
     U.$$('[data-rev]', body).forEach(b => b.onclick = async () => {
-      const ok = await U.confirm('Retirar autorização', 'Os dados das crianças deixarão de ser enviados para a nuvem. Os dados deste aparelho continuam aqui.', 'Retirar', 'danger');
+      // Item 5: retirar a autorização apaga da nuvem as crianças cadastradas por esta conta; o aparelho continua com tudo.
+      const ok = await U.confirm('Retirar autorização', 'As crianças que você cadastrou serão apagadas da nuvem e deixarão de aparecer para quem você convidou e nos seus outros aparelhos. As cópias deste aparelho continuam aqui, com todo o progresso. Você pode enviar de novo quando quiser.', 'Retirar e apagar da nuvem', 'danger');
       if (!ok) return;
-      // Retira todos os registros ativos desse documento, inclusive aceites repetidos.
-      try { for (const c of porTipo[b.dataset.rev] || []) await Nuvem.revogar(c.id); U.toast('Autorização retirada.', 'ok'); redraw(); } catch (err) { erro(err); }
+      try {
+        await ocupado(b, async () => {
+          const apagadas = await PerfisNuvem.apagarMinhasDaNuvem();
+          for (const c of porTipo[b.dataset.rev] || []) await Nuvem.revogar(c.id);   // inclusive aceites repetidos
+          U.toast(apagadas ? `Autorização retirada. ${apagadas} criança(s) apagada(s) da nuvem; as cópias deste aparelho continuam aqui.` : 'Autorização retirada.', 'ok', 6000);
+        });
+        redraw();
+      } catch (err) { erro(err); }
     });
     U.$('#c-trocar', body).onclick = () => novaSenha();
+    const bx = U.$('#c-exportar', body);
+    if (bx) bx.onclick = async () => {
+      try {
+        const dados = await ocupado(bx, () => exportarMeusDados(u));
+        const ok = await U.download(`conexoes-meus-dados-${U.dayKey()}.json`, JSON.stringify(dados, null, 1));
+        if (ok !== false) U.toast(`Exportação pronta: ${dados.criancas.length} criança(s) e ${dados.minhas_anotacoes.length} anotação(ões).`, 'ok', 5000);
+      } catch (err) { erro(err); }
+    };
     U.$('#c-sair', body).onclick = async () => {
       const ok = await U.confirm('Sair da conta', 'Você sai da conta neste aparelho. Os perfis e o progresso do jogo continuam aqui.', 'Sair');
       if (!ok) return;
@@ -2174,7 +2255,73 @@ const ContaTela = (() => {
     else if (r.tipo === 'recuperacao') setTimeout(() => novaSenha(), 600);
   }
 
-  return { tab, aoAbrir, TEXTOS };
+  /** Item 7 (portabilidade): tudo o que a conta guarda na nuvem, num arquivo legível. */
+  async function exportarMeusDados(u) {
+    const todas = async (caminho) => {     // lê em páginas de 1000
+      const out = [];
+      for (let ini = 0; ini < 200000; ini += 1000) {
+        const pg = (await Nuvem.rest(caminho + (caminho.includes('?') ? '&' : '?') + 'limit=1000&offset=' + ini)) || [];
+        out.push(...pg); if (pg.length < 1000) break;
+      }
+      return out;
+    };
+    const [conta, aceites, assin, criancas, vinculos, anotacoes] = await Promise.all([
+      Nuvem.minhaConta().catch(() => null),
+      Nuvem.rest('consentimentos?select=tipo,versao_documento,aceito_em,revogado_em&order=aceito_em'),
+      Nuvem.rpc('minha_assinatura').catch(() => null),
+      Nuvem.rest('criancas?select=id,dados,criado_em,atualizado_em&excluido_em=is.null'),
+      Nuvem.rest('vinculos?select=crianca_id,papel,principal,pode_ver_progresso,pode_registrar,pode_editar,criado_em&usuario_id=eq.' + u.id),
+      todas('anotacoes_profissionais?select=id,crianca_id,tipo,dados,criado_em,atualizado_em&autor_id=eq.' + u.id + '&order=criado_em')
+    ]);
+    const porId = {}; (vinculos || []).forEach(v => { porId[v.crianca_id] = v; });
+    const lista = [];
+    for (const c of (criancas || [])) {
+      const v = porId[c.id]; if (!v) continue;
+      const pr = Permissoes.de(v);
+      const item = { id: c.id, seu_acesso: v, perfil: c.dados, criado_em: c.criado_em, atualizado_em: c.atualizado_em, atividades: {}, respostas: [], rodadas: [] };
+      ((await Nuvem.rest('dados_crianca?select=chave,valor,atualizado_em&crianca_id=eq.' + c.id)) || []).forEach(d => { item.atividades[d.chave] = d.valor; });
+      if (pr.verProgresso) {
+        item.respostas = await todas('tentativas?select=ocorreu_em,dados&crianca_id=eq.' + c.id + '&excluido_em=is.null&order=ocorreu_em');
+        item.rodadas = await todas('sessoes?select=iniciada_em,dados&crianca_id=eq.' + c.id + '&excluido_em=is.null&order=iniciada_em');
+      }
+      lista.push(item);
+    }
+    return { app: 'conexoes', tipo: 'exportacao-de-dados-pessoais', exportado_em: new Date().toISOString(),
+      aviso: 'Fotos, gravações de voz e histórias com fotos nunca vão para a nuvem; elas estão só no aparelho (use o backup da Área dos responsáveis).',
+      conta: Object.assign({ email: u.email }, conta || {}), aceites: aceites || [], assinatura: Array.isArray(assin) ? assin[0] : assin,
+      criancas: lista, minhas_anotacoes: anotacoes };
+  }
+
+  /** Item 2: ao abrir o jogo com a conta conectada, se os textos mudaram desde o último aceite,
+      pede o novo aceite numa janela. Até aceitar, nada novo das crianças vai para a nuvem (Sinc confere). */
+  let conferindo = false;
+  async function conferirAceites() {
+    if (conferindo || !Nuvem.ativa() || !navigator.onLine) return;
+    conferindo = true;
+    try {
+      const u = await Nuvem.usuario(); if (!u) return;
+      const [aceitos, conta] = await Promise.all([Nuvem.consentimentos(), Nuvem.minhaConta().catch(() => null)]);
+      const papel = (conta && conta.papel) || 'responsavel';
+      const sit = Nuvem.aceitesEmDia(aceitos, papel);
+      if (sit.obrigatorios || !sit.antigos) return;     // em dia, ou conta nova (o painel cuida do primeiro aceite)
+      const tinhaNuvem = aceitos.some(c => c.tipo === 'dados_de_criancas_na_nuvem');
+      const itens = OBRIGATORIOS.concat(tinhaNuvem ? ['dados_de_criancas_na_nuvem'].concat(papel === 'profissional' ? ['autorizacao_familia'] : []) : []).filter(t => !sit.ok(t));
+      const caixa = t => { const d = TEXTOS[t]; return `<div style="margin:10px 0"><b>${e(d.titulo)}</b><p class="small">${e(d.texto)}${linkIntegra(d)}</p>
+        <label class="row" style="gap:8px;align-items:center;min-height:44px"><input type="checkbox" data-c="${t}"> ${e(d.rotulo || (d.obrigatorio ? 'Li e aceito' : 'Autorizo (opcional)'))}</label></div>`; };
+      const marcados = await U.modal({ title: 'Os textos foram atualizados',
+        body: `<p class="small">Os Termos de Uso e a Política de Privacidade mudaram. Para continuar enviando dados para a nuvem, leia e aceite a nova versão. Os dados deste aparelho não mudam.</p>${itens.map(caixa).join('')}`,
+        buttons: [{ label: 'Agora não', value: null, cls: 'secondary' }, { label: 'Aceitar', value: b => U.$$('input[data-c]:checked', b).map(i => i.dataset.c),
+          validate: b => { const ok = OBRIGATORIOS.filter(t => !sit.ok(t)).every(t => U.$('input[data-c="' + t + '"]', b).checked);
+            if (!ok) U.toast('Marque os Termos, a Política e a confirmação de idade.', 'err'); return ok; } }] });
+      if (!marcados) { U.toast('Sem o novo aceite, os dados das crianças ficam só neste aparelho.', 'info', 5000); return; }
+      await Nuvem.aceitar(marcados);
+      U.toast('Aceite registrado.', 'ok');
+      if (typeof Sinc !== 'undefined') Sinc.agendar(500);
+    } catch (err) { /* sem rede ou sessão: tenta na próxima abertura */ }
+    finally { conferindo = false; }
+  }
+
+  return { tab, aoAbrir, conferirAceites, TEXTOS };
 })();
 
 ;
@@ -10033,7 +10180,15 @@ const Parent = (() => {
       return o;
     };
     U.$('#vprov', body).onchange = ev => { prov = ev.target.value; c.voice = ''; drawFields(); };
-    U.$('#vsave', body).onclick = async () => { const o = collect(); await Voice.saveConfig(o); Object.assign(c, o); U.toast('Configuração de voz salva.', 'ok'); };
+    U.$('#vsave', body).onclick = async () => {
+      const o = collect();
+      // Item 14: ao ligar um serviço de voz externo, avisa o que é enviado ao provedor.
+      if (o.provider && o.provider !== 'device' && o.provider !== (c.provider || 'device')) {
+        const ok = await U.confirm('Serviço de voz externo', 'Com este serviço ligado, o texto das atividades e da prancha é enviado ao provedor de voz escolhido para virar áudio. Fotos e gravações deste aparelho continuam só aqui.', 'Ligar o serviço');
+        if (!ok) return;
+      }
+      await Voice.saveConfig(o); Object.assign(c, o); U.toast('Configuração de voz salva.', 'ok');
+    };
     U.$('#vtest', body).onclick = async () => {
       const msg = U.$('#vmsg', body); msg.textContent = 'Testando…';
       const r = await Voice.test(collect());
@@ -11512,6 +11667,7 @@ const App = {
       await Assinatura.carregar();  // última confirmação guardada (vale 7 dias sem internet)
       Assinatura.atualizar().catch(() => { });
       if (typeof Sinc !== 'undefined') Sinc.ligar();   // sincronização automática (Etapa 7)
+      setTimeout(() => ContaTela.conferirAceites(), 2500);   // novo aceite quando os textos mudam
     }
     await Voice.loadConfig();
     await Illu.load();

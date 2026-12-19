@@ -705,7 +705,15 @@ const Parent = (() => {
       return o;
     };
     U.$('#vprov', body).onchange = ev => { prov = ev.target.value; c.voice = ''; drawFields(); };
-    U.$('#vsave', body).onclick = async () => { const o = collect(); await Voice.saveConfig(o); Object.assign(c, o); U.toast('Configuração de voz salva.', 'ok'); };
+    U.$('#vsave', body).onclick = async () => {
+      const o = collect();
+      // Item 14: ao ligar um serviço de voz externo, avisa o que é enviado ao provedor.
+      if (o.provider && o.provider !== 'device' && o.provider !== (c.provider || 'device')) {
+        const ok = await U.confirm('Serviço de voz externo', 'Com este serviço ligado, o texto das atividades e da prancha é enviado ao provedor de voz escolhido para virar áudio. Fotos e gravações deste aparelho continuam só aqui.', 'Ligar o serviço');
+        if (!ok) return;
+      }
+      await Voice.saveConfig(o); Object.assign(c, o); U.toast('Configuração de voz salva.', 'ok');
+    };
     U.$('#vtest', body).onclick = async () => {
       const msg = U.$('#vmsg', body); msg.textContent = 'Testando…';
       const r = await Voice.test(collect());
