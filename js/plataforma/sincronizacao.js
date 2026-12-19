@@ -191,9 +191,19 @@ const Sinc = (() => {
     const apagadas = new Set(((await Nuvem.rpc('criancas_apagadas', { p_ids: sumidas.map(p => p.nuvem.id) })) || []).map(x => typeof x === 'string' ? x : x.criancas_apagadas));
     for (const p of sumidas) {
       if (apagadas.has(p.nuvem.id)) {
-        // o dono apagou "em todos os aparelhos": sai daqui também
+        // o dono apagou "em todos os aparelhos": sai daqui também.
+        // Decisão de 19/12/2026: a profissional guarda as próprias anotações (prontuário).
+        const notas = {};
+        for (const k of Object.keys(ANOT)) {
+          const v = await DB.settings.get(k + ':' + p.id, null);
+          if (v && (Array.isArray(v) ? v.length : Object.values(v).some(x => x))) notas[k] = v;
+        }
         await Esquema.excluirPerfilCompleto(p.id);
-        ctx.apagadas.push(p.name);
+        if (Object.keys(notas).length) {
+          const pid = await DB.silencioso.add('profiles', { name: p.name, age: p.age, gender: p.gender, avatar: {}, arquivado: true, arquivadoEm: Date.now(), stars: 0, xp: 0, medals: [] });
+          for (const [k, v] of Object.entries(notas)) await DB.silencioso.put('settings', { key: k + ':' + pid, value: v });
+          ctx.arquivadas.push(p.name);
+        } else ctx.apagadas.push(p.name);
       } else {
         // perdeu o acesso: o perfil continua neste aparelho, desligado da nuvem
         delete p.nuvem; await DB.silencioso.put('profiles', p);
@@ -207,7 +217,7 @@ const Sinc = (() => {
   /* ---------- Uma rodada completa ---------- */
   async function rodada() {
     const u = await Nuvem.usuario(); if (!u) return;
-    const ctx = { disp: await dispositivo(), mudouPerfil: new Set(), novas: [], apagadas: [], semAcesso: [], repetir: false,
+    const ctx = { disp: await dispositivo(), mudouPerfil: new Set(), novas: [], apagadas: [], arquivadas: [], semAcesso: [], repetir: false,
       cursor: (await DB.settings.get('nuvemCursor')) || {}, podeEnviarPara: () => false };
     const [consent, criancas, vinculos] = await Promise.all([
       Nuvem.consentimentos(),
@@ -277,6 +287,7 @@ const Sinc = (() => {
     if (typeof U === 'undefined') return;
     if (ctx.novas.length) U.toast(`Chegou da nuvem: ${ctx.novas.join(', ')}.`, 'ok', 5000);
     if (ctx.apagadas.length) U.toast(`Apagado em todos os aparelhos pelo responsável: ${ctx.apagadas.join(', ')}.`, 'info', 6000);
+    if (ctx.arquivadas.length) U.toast(`O responsável apagou ${ctx.arquivadas.join(', ')} de todos os aparelhos. Suas anotações foram guardadas neste aparelho, na Área do profissional.`, 'info', 8000);
     if (ctx.semAcesso.length) U.toast(`Você não tem mais acesso na nuvem a: ${ctx.semAcesso.join(', ')}. A cópia deste aparelho foi mantida.`, 'info', 7000);
   }
 

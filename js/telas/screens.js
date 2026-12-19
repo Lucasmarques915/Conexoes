@@ -34,7 +34,7 @@ const Screens = (() => {
   /* ---------- Seleção de perfil ---------- */
   async function profiles(root) {
     let list = [];
-    try { list = await DB.profiles.all(); } catch (err) { U.toast('Erro ao carregar perfis.', 'err'); }
+    try { list = (await DB.profiles.all()).filter(p => !p.arquivado); } catch (err) { U.toast('Erro ao carregar perfis.', 'err'); }   // arquivado = só anotações do profissional
     root.innerHTML = `<section class="screen">
       <h2 class="screen-title">Quem vai jogar?</h2>
       <p class="screen-sub">Toque no seu personagem.</p>

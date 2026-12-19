@@ -83,7 +83,7 @@ const Pro = (() => {
         const p = r.p, ls = r.ss[0];
         const c = U.el(`<article class="card pro-card">
           <div class="pro-head"><div class="pro-av">${Wardrobe.photo(p, { headOnly: true })}</div>
-            <div style="flex:1;min-width:0"><h3 style="margin:0">${e(p.name)}</h3><div class="small muted">${p.age} anos${r.inf.freq ? ' · ' + e(r.inf.freq) : ''}${r.inf.resp ? ' · Resp.: ' + e(r.inf.resp) : ''}</div><div class="small">${nextTxt(r)}</div></div></div>
+            <div style="flex:1;min-width:0"><h3 style="margin:0">${e(p.name)}${p.arquivado ? ' <span class="pill">Arquivado: só anotações</span>' : ''}</h3><div class="small muted">${p.age} anos${r.inf.freq ? ' · ' + e(r.inf.freq) : ''}${r.inf.resp ? ' · Resp.: ' + e(r.inf.resp) : ''}</div><div class="small">${nextTxt(r)}</div></div></div>
           <div class="pro-stats">
             <span class="pill ${r.q7 ? 'info' : ''}">🎮 ${r.q7} perg. em 7 dias${r.rate === null ? '' : ` · ${r.rate}%`}</span>
             <span class="pill">🕒 ${lastTxt(r.last)}</span>

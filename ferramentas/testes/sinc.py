@@ -164,6 +164,13 @@ async def main():
         ok('perdeu o acesso: a profissional continua com as próprias anotações no aparelho', len(await chave(C, 'pro-sessoes', pc[0]['id']) or []) == 3)
         ok('… e o aviso é mostrado', 'não tem mais acesso' in await C.evaluate("Array.from(document.querySelectorAll('.toast')).map(t=>t.textContent).join(' ')"))
 
+        # profissional volta a ter acesso, num aparelho novo, e escreve anotações
+        sb.vinculos.append({'crianca_id': cid, 'usuario_id': gil, 'papel': 'profissional', 'principal': False, 'pode_ver_progresso': True,
+                            'pode_registrar': True, 'pode_editar': False, 'criado_em': 'x'})
+        ctxC4, C4 = await aparelho(b, sb, 'gil@teste.local', erros)
+        await sinc(C4); p4 = (await perfis(C4))[0]['id']
+        ok('anotações antigas da profissional voltam com o novo acesso', len(await chave(C4, 'pro-sessoes', p4) or []) == 3)
+
         # ---------- dono apaga em todos ----------
         await A.evaluate(f"(async()=>{{const p=await DB.profiles.get({pa}); await Sinc.apagarPerfil(p, true);}})()")
         ok('apagar em todos: some da nuvem', cid not in sb.criancas)
@@ -172,6 +179,16 @@ async def main():
         await sinc(B)
         ok('… e do aparelho B na sincronização seguinte', len(await B.evaluate("DB.profiles.all()")) == 0 and await contar(B, bid) == 0 and await chave(B, 'diary', bid) is None)
         ok('… com aviso de que foi o responsável', 'Apagado em todos os aparelhos' in await B.evaluate("Array.from(document.querySelectorAll('.toast')).map(t=>t.textContent).join(' ')"))
+
+        await sinc(C4)
+        todos = await C4.evaluate("DB.profiles.all()")
+        ok('profissional: o perfil vira "arquivado" só com as anotações dela', len(todos) == 1 and todos[0].get('arquivado') and not todos[0].get('nuvem'), todos)
+        na = todos[0]['id'] if todos else 0
+        ok('… as sessões registradas continuam', len(await chave(C4, 'pro-sessoes', na) or []) == 3 and (await chave(C4, 'pro', na) or {}).get('notes') == 'Evolução boa')
+        ok('… o progresso e os dados da criança saem', await contar(C4, na) == 0 and await contar(C4, p4) == 0 and await chave(C4, 'diary', na) is None and await chave(C4, 'diary', p4) is None)
+        await C4.evaluate("App.go('profiles')"); await C4.wait_for_timeout(800)
+        ok('… e não aparece em "Quem vai jogar?"', 'Teodoro' not in await C4.evaluate("document.querySelector('#app')?.textContent || document.body.textContent"))
+        ok('… com aviso para a profissional', 'Suas anotações foram guardadas' in await C4.evaluate("Array.from(document.querySelectorAll('.toast')).map(t=>t.textContent).join(' ')"))
 
         # ---------- perfil só local nunca sobe sozinho ----------
         await A.evaluate("DB.profiles.save({name:'Só Local', age:5, stars:0, xp:0, medals:[], avatar:{}})")
