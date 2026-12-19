@@ -119,7 +119,20 @@ await pedir(webhook, { id: 'evt_j2', event: 'SUBSCRIPTION_CREATED', subscription
 ok('assinatura do Asaas ligada pela referência externa', psql(`select asaas_assinatura from public.assinaturas where usuario_id = '${jo.id}';`) === 'sub_jo');
 r = await pedir(cancelar, {}, jo.token); b = await r.json();
 ok('cancelar durante o teste: nenhuma cobrança, nada a devolver', b.durante_teste === true && b.reembolsada === false && asaas.assinaturasCanceladas.includes('sub_jo'), b);
-ok('… acesso encerra na hora', status(jo.id) === 'encerrada,profissional', status(jo.id));
+ok('… continua usando até o fim do teste', status(jo.id) === 'cancelada,profissional', status(jo.id));
+ok('… o acesso vale até o último dia do teste', psql(`select (periodo_fim = teste_ate and periodo_fim > now())::text from public.assinaturas where usuario_id = '${jo.id}';`) === 'true');
+await pedir(webhook, { id: 'evt_j3', event: 'SUBSCRIPTION_DELETED', subscription: { id: 'sub_jo' } }, null, { 'asaas-access-token': 'token-do-webhook-123' });
+ok('… o aviso de assinatura apagada não corta o acesso', psql(`select (status = 'cancelada' and periodo_fim = teste_ate)::text from public.assinaturas where usuario_id = '${jo.id}';`) === 'true');
+
+// aviso do Asaas chegando ANTES da resposta do cancelamento
+const lu = novoUsuario('luiza@teste.local');
+await pedir(checkout, { plano: 'familia' }, lu.token);
+const ck3 = asaas.checkouts.at(-1);
+await pedir(webhook, { id: 'evt_l1', event: 'CHECKOUT_PAID', checkout: { id: ck3.id } }, null, { 'asaas-access-token': 'token-do-webhook-123' });
+await pedir(webhook, { id: 'evt_l2', event: 'SUBSCRIPTION_CREATED', subscription: { id: 'sub_lu', externalReference: lu.id } }, null, { 'asaas-access-token': 'token-do-webhook-123' });
+await pedir(webhook, { id: 'evt_l3', event: 'SUBSCRIPTION_DELETED', subscription: { id: 'sub_lu' } }, null, { 'asaas-access-token': 'token-do-webhook-123' });
+psql(`select public.asaas_marcar_cancelada('${lu.id}', false);`);
+ok('aviso antes da resposta: ainda vale até o fim do teste', psql(`select (status = 'cancelada' and periodo_fim = teste_ate and periodo_fim > now())::text from public.assinaturas where usuario_id = '${lu.id}';`) === 'true');
 
 // ================= ambiente de produção =================
 ok('em produção usa os endereços reais do Asaas', urlsAsaas({ ASAAS_AMBIENTE: 'producao' }).api === 'https://api.asaas.com/v3' && urlsAsaas({}).api.includes('sandbox'));

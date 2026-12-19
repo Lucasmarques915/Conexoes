@@ -211,7 +211,7 @@ const AssinaturaTela = (() => {
     const pl = U.$('#as-planos', box); if (pl) pl.onclick = () => App.go('acesso');
     const cb = U.$('#as-cancelar', box);
     if (cb) cb.onclick = async () => {
-      const texto = d.status === 'teste' ? 'Você está no teste grátis: cancelando agora, nada será cobrado e o acesso termina hoje.'
+      const texto = d.status === 'teste' ? `Você está no teste grátis: cancelando agora, nada será cobrado e você continua usando até ${data(d.teste_ate)}.`
         : 'As próximas cobranças serão canceladas. Se a primeira cobrança foi há menos de 7 dias, o valor é devolvido e o acesso termina hoje; senão, o acesso continua até o fim do período pago.';
       if (!(await U.confirm('Cancelar assinatura', texto + ' Os dados das crianças não são apagados.', 'Cancelar assinatura', 'danger'))) return;
       cb.disabled = true;

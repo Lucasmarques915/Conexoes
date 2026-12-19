@@ -45,8 +45,10 @@ class Falso:
                 s.assinaturas[uid] = dict(a or {}, status='aguardando', plano=corpo['plano'], ciclo=corpo['ciclo'])
                 return await resp(200, {'url': 'https://sandbox.asaas.com/checkoutSession/show?id=chk_teste', 'teste': teste})
             if nome == 'assinatura-cancelar':
-                a = s.assinaturas.get(uid); a['status'] = 'encerrada' if a['status'] == 'teste' else 'cancelada'
-                return await resp(200, {'ok': True, 'reembolsada': False, 'durante_teste': a['status'] == 'encerrada'})
+                a = s.assinaturas.get(uid); durante = a['status'] == 'teste'
+                if durante: a['periodo_fim'] = a.get('teste_ate')   # continua até o fim do teste
+                a['status'] = 'cancelada'
+                return await resp(200, {'ok': True, 'reembolsada': False, 'durante_teste': durante})
         if p == '/auth/v1/signup':
             if any(x['email'] == corpo['email'] for x in s.usuarios.values()): return await resp(422, {'code': 422, 'error_code': 'user_already_exists', 'msg': 'User already registered'})
             uid = str(uuid.uuid4()); s.usuarios[uid] = {'email': corpo['email'], 'senha': corpo['password'], 'confirmado': not s.confirmar, 'redirect': q.get('redirect_to', [''])[0]}
