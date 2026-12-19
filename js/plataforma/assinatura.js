@@ -88,12 +88,12 @@ const Assinatura = (() => {
 
   /** Abre a página de pagamento do Asaas. */
   async function assinar(plano, ciclo) {
-    const d = await chamarFuncao('assinatura-checkout', { plano, ciclo });
+    const d = await chamarFuncao(Plataforma.config().funcoes.checkout, { plano, ciclo });
     if (!/^https:\/\/(sandbox\.)?asaas\.com\//.test(d.url || '')) throw new Nuvem.ErroNuvem('Endereço de pagamento inesperado.', 'url', 0);
     location.href = d.url;
     return d;
   }
-  async function cancelar() { const d = await chamarFuncao('assinatura-cancelar', {}); await atualizar().catch(() => { }); return d; }
+  async function cancelar() { const d = await chamarFuncao(Plataforma.config().funcoes.cancelar, {}); await atualizar().catch(() => { }); return d; }
 
   return { carregar, atualizar, situacao, permitidoAgora, assinar, cancelar, get cache() { return cache; } };
 })();

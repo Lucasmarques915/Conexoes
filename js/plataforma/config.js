@@ -13,7 +13,9 @@
 
 const Plataforma = (() => {
   const AMBIENTES = {
-    testes: { projeto: 'Conexões Desenvolvimento', url: 'https://nkaiviyhsbrtmibxecsa.supabase.co', chavePublica: 'sb_publishable_CkowLUGUVcwxQwNwiDFOpA_uD75anXM' },
+    testes: { projeto: 'Conexões Desenvolvimento', url: 'https://nkaiviyhsbrtmibxecsa.supabase.co', chavePublica: 'sb_publishable_CkowLUGUVcwxQwNwiDFOpA_uD75anXM',
+      // nomes com que as funções foram criadas no painel do Supabase
+      funcoes: { checkout: 'smart-service', webhook: 'clever-handler', cancelar: 'smooth-task' } },
     producao: { projeto: 'Conexões Produção', url: '', chavePublica: '' }
   };
 
@@ -43,7 +45,8 @@ const Plataforma = (() => {
       console.error('[Plataforma] Configuração recusada: URL inválida ou chave secreta no app.');
       return null;
     }
-    return { ambiente, projeto: c.projeto, url: c.url.replace(/\/$/, ''), chavePublica: c.chavePublica };
+    const funcoes = Object.assign({ checkout: 'assinatura-checkout', webhook: 'asaas-webhook', cancelar: 'assinatura-cancelar' }, c.funcoes || {});
+    return { ambiente, projeto: c.projeto, url: c.url.replace(/\/$/, ''), chavePublica: c.chavePublica, funcoes };
   }
 
   const configurada = () => !!config();

@@ -634,7 +634,9 @@ const Esquema = (() => {
 
 const Plataforma = (() => {
   const AMBIENTES = {
-    testes: { projeto: 'Conexões Desenvolvimento', url: 'https://nkaiviyhsbrtmibxecsa.supabase.co', chavePublica: 'sb_publishable_CkowLUGUVcwxQwNwiDFOpA_uD75anXM' },
+    testes: { projeto: 'Conexões Desenvolvimento', url: 'https://nkaiviyhsbrtmibxecsa.supabase.co', chavePublica: 'sb_publishable_CkowLUGUVcwxQwNwiDFOpA_uD75anXM',
+      // nomes com que as funções foram criadas no painel do Supabase
+      funcoes: { checkout: 'smart-service', webhook: 'clever-handler', cancelar: 'smooth-task' } },
     producao: { projeto: 'Conexões Produção', url: '', chavePublica: '' }
   };
 
@@ -664,7 +666,8 @@ const Plataforma = (() => {
       console.error('[Plataforma] Configuração recusada: URL inválida ou chave secreta no app.');
       return null;
     }
-    return { ambiente, projeto: c.projeto, url: c.url.replace(/\/$/, ''), chavePublica: c.chavePublica };
+    const funcoes = Object.assign({ checkout: 'assinatura-checkout', webhook: 'asaas-webhook', cancelar: 'assinatura-cancelar' }, c.funcoes || {});
+    return { ambiente, projeto: c.projeto, url: c.url.replace(/\/$/, ''), chavePublica: c.chavePublica, funcoes };
   }
 
   const configurada = () => !!config();
@@ -1282,12 +1285,12 @@ const Assinatura = (() => {
 
   /** Abre a página de pagamento do Asaas. */
   async function assinar(plano, ciclo) {
-    const d = await chamarFuncao('assinatura-checkout', { plano, ciclo });
+    const d = await chamarFuncao(Plataforma.config().funcoes.checkout, { plano, ciclo });
     if (!/^https:\/\/(sandbox\.)?asaas\.com\//.test(d.url || '')) throw new Nuvem.ErroNuvem('Endereço de pagamento inesperado.', 'url', 0);
     location.href = d.url;
     return d;
   }
-  async function cancelar() { const d = await chamarFuncao('assinatura-cancelar', {}); await atualizar().catch(() => { }); return d; }
+  async function cancelar() { const d = await chamarFuncao(Plataforma.config().funcoes.cancelar, {}); await atualizar().catch(() => { }); return d; }
 
   return { carregar, atualizar, situacao, permitidoAgora, assinar, cancelar, get cache() { return cache; } };
 })();
