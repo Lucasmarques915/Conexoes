@@ -123,6 +123,24 @@ async def main():
         await sinc(C)
         ok('com "registrar": as rodadas dela sobem', len(sb.tentativas) == 8, len(sb.tentativas))
 
+        # ---------- anotações do profissional ----------
+        await C.evaluate(f"""(async()=>{{await DB.settings.set('pro:{{0}}'.replace('{{0}}',{pcid}), {{resp:'Mãe', notes:'Evolução boa', start:null}});
+          await DB.settings.set('pro-sessoes:'+{pcid}, [{{id:'s1', date:Date.now(), dur:50, notes:'Primeira sessão'}}]);}})()""")
+        await sinc(C)
+        meus = [a for a in sb.anotacoes.values() if a['autor_id'] == gil]
+        ok('anotações da profissional vão para a nuvem, no nome dela', len(meus) == 2 and {a['tipo'] for a in meus} == {'atendimento', 'sessao'}, meus)
+        ctxC3, C3 = await aparelho(b, sb, 'gil@teste.local', erros)
+        await sinc(C3); p3 = (await perfis(C3))[0]['id']
+        ok('outro aparelho da profissional recebe as anotações dela', (await chave(C3, 'pro', p3) or {}).get('notes') == 'Evolução boa' and len(await chave(C3, 'pro-sessoes', p3) or []) == 1)
+        await C3.evaluate(f"(async()=>{{const l=await DB.settings.get('pro-sessoes:{p3}'); l.push({{id:'s2', date:Date.now(), dur:40, notes:'Segunda'}}); await DB.settings.set('pro-sessoes:{p3}', l);}})()")
+        await C.evaluate(f"(async()=>{{const l=await DB.settings.get('pro-sessoes:{pcid}'); l.push({{id:'s3', date:Date.now(), dur:30, notes:'Terceira'}}); await DB.settings.set('pro-sessoes:{pcid}', l);}})()")
+        await sinc(C3); await sinc(C); await sinc(C3)
+        ids = lambda l: sorted(x['id'] for x in (l or []))
+        ok('sessões registradas em dois aparelhos se juntam', ids(await chave(C, 'pro-sessoes', pcid)) == ['s1', 's2', 's3'] and ids(await chave(C3, 'pro-sessoes', p3)) == ['s1', 's2', 's3'])
+        await ctxC3.close()
+        await sinc(A)
+        ok('a responsável não recebe as anotações da profissional', await chave(A, 'pro', pa) is None and await chave(A, 'pro-sessoes', pa) is None)
+
         # ---------- apagar só neste aparelho ----------
         await B.evaluate(f"(async()=>{{const p=await DB.profiles.get({pbid}); await Sinc.apagarPerfil(p, false);}})()")
         await sinc(B)
@@ -143,7 +161,8 @@ async def main():
         await sinc(C)
         pc = await C.evaluate("DB.profiles.all()")
         ok('perdeu o acesso: a cópia do aparelho é mantida, desligada da nuvem', len(pc) == 1 and not pc[0].get('nuvem'), pc)
-        ok('… e a pessoa é avisada', 'não tem mais acesso' in await C.evaluate("Array.from(document.querySelectorAll('.toast')).map(t=>t.textContent).join(' ')"))
+        ok('perdeu o acesso: a profissional continua com as próprias anotações no aparelho', len(await chave(C, 'pro-sessoes', pc[0]['id']) or []) == 3)
+        ok('… e o aviso é mostrado', 'não tem mais acesso' in await C.evaluate("Array.from(document.querySelectorAll('.toast')).map(t=>t.textContent).join(' ')"))
 
         # ---------- dono apaga em todos ----------
         await A.evaluate(f"(async()=>{{const p=await DB.profiles.get({pa}); await Sinc.apagarPerfil(p, true);}})()")

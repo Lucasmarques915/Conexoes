@@ -94,6 +94,38 @@ const Sinc = (() => {
     }
   }
 
+  /* ---------- Anotações do profissional ----------
+     Pertencem a quem escreveu (decisão da Etapa 3): cada conta envia e recebe só as
+     próprias anotações, em linhas com autor_id = a conta. Outras pessoas da criança
+     não as veem (a opção de compartilhar fica para depois). */
+  const ANOT = { pro: 'atendimento', 'pro-sessoes': 'sessao' };
+  async function juntarAnotacoes(p, cid, minhas, perm, base, ctx) {
+    base.anot = base.anot || {};
+    for (const [chave, tipo] of Object.entries(ANOT)) {
+      const original = await DB.settings.get(chave + ':' + p.id, undefined);
+      const local = original === null ? undefined : Mesclar.semMidia(original);
+      const r = minhas.filter(x => x.crianca_id === cid && x.tipo === tipo).sort((a, b) => b.versao - a.versao)[0];
+      const remoto = r ? (r.dados || {}).valor : undefined;
+      const juntado = Mesclar.tres(base.anot[tipo], local, remoto);
+      let naNuvem = remoto;
+      const vazio = v => v === undefined || v === null || (Array.isArray(v) && !v.length);
+      if (!vazio(juntado) && !Mesclar.igual(juntado, remoto) && ctx.podeEnviarPara(perm)) {
+        const corpo = { dados: { valor: juntado }, alterado_no_aparelho_em: new Date().toISOString() };
+        const resp = r
+          ? await Nuvem.rest('anotacoes_profissionais?id=eq.' + r.id + '&versao=eq.' + r.versao + '&select=id', { method: 'PATCH', body: corpo, headers: { Prefer: 'return=representation' } })
+          : await Nuvem.rest('anotacoes_profissionais?select=id', { method: 'POST', body: Object.assign({ id: DB.novoUid(), crianca_id: cid, tipo }, corpo), headers: { Prefer: 'return=representation' } });
+        if (resp && resp.length) { naNuvem = juntado; estado.enviados++; } else ctx.repetir = true;
+      }
+      if (!Mesclar.igual(juntado, local)) {
+        const valor = Mesclar.devolverMidia(juntado, original);
+        if (valor === undefined) await DB.silencioso.del('settings', chave + ':' + p.id);
+        else await DB.silencioso.put('settings', { key: chave + ':' + p.id, value: valor });
+        ctx.mudouPerfil.add(p.id); estado.recebidos++;
+      }
+      if (naNuvem === undefined) delete base.anot[tipo]; else base.anot[tipo] = naNuvem;
+    }
+  }
+
   /* ---------- Respostas e rodadas ---------- */
   function paraNuvem(reg, cid, disp, tipo) {
     const dados = Mesclar.semMidia(Object.assign({}, reg)); delete dados.id; delete dados.profileId; delete dados.uid; delete dados.nuvemEm;
@@ -198,6 +230,7 @@ const Sinc = (() => {
     // ligadas aqui mas fora da lista da nuvem
     await tratarSumidas(locais.filter(p => !remotas.some(r => r.id === p.nuvem.id)), ctx);
 
+    const minhas = (await Nuvem.rest('anotacoes_profissionais?select=id,crianca_id,tipo,dados,versao&autor_id=eq.' + u.id + '&excluido_em=is.null')) || [];
     const extras = remotas.length ? ((await Nuvem.rest('dados_crianca?select=crianca_id,chave,valor,versao&crianca_id=' + inList(remotas.map(r => r.id)))) || []) : [];
     for (const r of remotas) {
       const p = porId.get(r.id); if (!p) continue;
@@ -205,6 +238,7 @@ const Sinc = (() => {
       const base = await lerBase(p.id);
       await juntarPerfil(p, r, pr, base, ctx);
       await juntarChaves(p, r.id, extras.filter(x => x.crianca_id === r.id), pr, base, ctx);
+      await juntarAnotacoes(p, r.id, minhas, pr, base, ctx);
       await gravarBase(p.id, base);
       if (pr.registrar && podeEnviar(pr)) { await enviarRegistros('attempts', 'tentativas', p, r.id, ctx); await enviarRegistros('sessions', 'sessoes', p, r.id, ctx); }
       if (pr.verProgresso) { await receberRegistros('attempts', 'tentativas', p, r.id, ctx); await receberRegistros('sessions', 'sessoes', p, r.id, ctx); }
@@ -254,7 +288,7 @@ const Sinc = (() => {
     ligado = true;
     DB.onChange(ev => {
       if (ev.store === 'attempts' || ev.store === 'sessions' || ev.store === 'profiles') return agendar();
-      if (ev.store === 'settings' && typeof ev.key === 'string' && CHAVES.includes(ev.key.split(':')[0])) agendar();
+      if (ev.store === 'settings' && typeof ev.key === 'string' && (CHAVES.includes(ev.key.split(':')[0]) || ANOT[ev.key.split(':')[0]])) agendar();
     });
     window.addEventListener('online', () => agendar(500));
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') agendar(1000); });
