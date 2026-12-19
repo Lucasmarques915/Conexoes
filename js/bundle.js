@@ -849,6 +849,146 @@ const Nuvem = (() => {
 })();
 
 ;
+/* ===== js/plataforma/perfis-nuvem.js ===== */
+/* =========================================================
+   perfis-nuvem.js — PERFIS DAS CRIANÇAS NA NUVEM E PERMISSÕES
+   • Envia um perfil do aparelho para a tabela "criancas"
+     (UUID gerado aqui; o banco cria o vínculo de dono).
+   • Lista as crianças que a conta pode ver e quem tem acesso.
+   • Permissoes espelha as regras do banco (private.pode_*),
+     só para mostrar na tela: quem decide é sempre o banco.
+   Nesta etapa o envio é manual (botão). A sincronização
+   automática chega na Etapa 7. Nada local é apagado aqui.
+   ========================================================= */
+'use strict';
+
+const Permissoes = (() => {
+  /** O que um vínculo permite (mesma regra das funções do banco). */
+  function de(v) {
+    if (!v) return { ver: false, verProgresso: false, registrar: false, editar: false, administrar: false, excluir: false };
+    const adm = !!v.principal || v.papel === 'responsavel';
+    return {
+      ver: true,
+      verProgresso: adm || !!v.pode_ver_progresso,
+      registrar: adm || !!v.pode_registrar,
+      editar: adm || !!v.pode_editar,
+      administrar: adm,               // convidar, ajustar permissões, ver histórico de acesso
+      excluir: !!v.principal          // apagar o cadastro da nuvem
+    };
+  }
+  const PAPEL = { responsavel: 'Responsável', profissional: 'Profissional' };
+  /** Frases curtas para a tela. */
+  function descrever(v) {
+    const p = de(v), itens = [];
+    if (v.principal) itens.push('dono do cadastro');
+    if (p.verProgresso) itens.push('vê o progresso');
+    if (p.registrar) itens.push('joga e registra respostas');
+    if (p.editar) itens.push('muda configurações');
+    if (p.administrar) itens.push('convida e gerencia acessos');
+    if (!p.verProgresso && !p.registrar && !p.editar) itens.push('vê só o nome');
+    return itens;
+  }
+  return { de, descrever, PAPEL };
+})();
+
+const PerfisNuvem = (() => {
+  const LIMITE = 250 * 1024;
+
+  function uuid() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+    const h = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  }
+
+  /** Cópia do perfil para a nuvem: sem id local, sem a marca de nuvem e sem imagens/áudios embutidos. */
+  function preparar(p) {
+    let removidos = 0;
+    const limpar = v => {
+      if (typeof v === 'string') { if (/^data:|;base64,/.test(v)) { removidos++; return null; } return v; }
+      if (Array.isArray(v)) return v.map(limpar);
+      if (v && typeof v === 'object') { const o = {}; for (const [k, x] of Object.entries(v)) o[k] = limpar(x); return o; }
+      return v;
+    };
+    const copia = Object.assign({}, p); delete copia.id; delete copia.nuvem;
+    const dados = limpar(copia);
+    const tamanho = new Blob([JSON.stringify(dados)]).size;
+    return { dados, removidos, tamanho };
+  }
+
+  /** Situação de um perfil local em relação à conta conectada. */
+  function situacao(p, u) {
+    if (!p.nuvem || !p.nuvem.id) return 'local';
+    if (!u || p.nuvem.conta !== u.id) return 'outra-conta';
+    return 'nuvem';
+  }
+
+  async function temAutorizacao() {
+    const c = await Nuvem.consentimentos();
+    return c.some(x => x.tipo === 'dados_de_criancas_na_nuvem');
+  }
+
+  /** Envia (ou atualiza) a cópia do perfil na nuvem. Devolve o perfil local atualizado. */
+  async function enviar(pid) {
+    const u = await Nuvem.usuario(); if (!u) throw new Nuvem.ErroNuvem('Entre na sua conta primeiro.', 'sem_sessao', 401);
+    const p = await DB.profiles.get(pid); if (!p) throw new Nuvem.ErroNuvem('Perfil não encontrado.', 'perfil', 0);
+    const sit = situacao(p, u);
+    if (sit === 'outra-conta') throw new Nuvem.ErroNuvem('Este perfil foi enviado por outra conta. Entre com ela para atualizar.', 'outra_conta', 0);
+    if (!(await temAutorizacao())) throw new Nuvem.ErroNuvem('Para enviar, autorize antes “Dados das crianças na nuvem”.', 'sem_consentimento', 0);
+    const { dados, tamanho } = preparar(p);
+    if (tamanho > LIMITE) throw new Nuvem.ErroNuvem('Este perfil ficou grande demais para enviar.', 'grande', 0);
+    const agora = new Date().toISOString();
+    if (sit === 'nuvem') {
+      const r = await Nuvem.rest('criancas?id=eq.' + p.nuvem.id + '&select=id', { method: 'PATCH', body: { dados, alterado_no_aparelho_em: agora }, headers: { Prefer: 'return=representation' } });
+      if (!r || !r.length) {
+        // a cópia não existe mais (foi apagada na nuvem) ou a conta perdeu a permissão
+        throw new Nuvem.ErroNuvem('A cópia na nuvem não foi encontrada ou você não tem permissão para alterá-la.', 'nao_encontrada', 404);
+      }
+    } else {
+      const id = uuid();
+      await Nuvem.rest('criancas', { method: 'POST', body: { id, dados, alterado_no_aparelho_em: agora }, headers: { Prefer: 'return=minimal' } });
+      p.nuvem = { id, conta: u.id };
+    }
+    p.nuvem.enviadoEm = Date.now();
+    await DB.profiles.save(p);
+    return p;
+  }
+
+  /** Crianças que a conta vê na nuvem, com o vínculo da conta em cada uma. */
+  async function listar() {
+    const u = await Nuvem.usuario(); if (!u) return [];
+    const [criancas, meus] = await Promise.all([
+      Nuvem.rest('criancas?select=id,dados->>name,atualizado_em&excluido_em=is.null&order=criado_em'),
+      Nuvem.rest('vinculos?select=crianca_id,papel,principal,pode_ver_progresso,pode_registrar,pode_editar&usuario_id=eq.' + u.id)
+    ]);
+    const porId = {}; (meus || []).forEach(v => { porId[v.crianca_id] = v; });
+    return (criancas || []).map(c => ({ id: c.id, nome: c.name || 'Sem nome', atualizadoEm: c.atualizado_em, vinculo: porId[c.id] || null }));
+  }
+
+  /** Quem tem acesso a uma criança: nome, papel e permissões. */
+  async function acessos(criancaId) {
+    const u = await Nuvem.usuario();
+    const vs = (await Nuvem.rest('vinculos?select=usuario_id,papel,principal,pode_ver_progresso,pode_registrar,pode_editar,criado_em&crianca_id=eq.' + criancaId + '&order=criado_em')) || [];
+    const ids = [...new Set(vs.map(v => v.usuario_id))];
+    const contas = ids.length ? ((await Nuvem.rest('contas?select=id,nome&id=in.(' + ids.join(',') + ')')) || []) : [];
+    const nome = {}; contas.forEach(c => { nome[c.id] = c.nome; });
+    return vs.map(v => Object.assign({}, v, { nome: nome[v.usuario_id] || 'Sem nome', voce: !!u && v.usuario_id === u.id }));
+  }
+
+  /** Apaga a cópia da nuvem (só o dono do cadastro). O perfil do aparelho continua. */
+  async function apagarDaNuvem(pid) {
+    const p = await DB.profiles.get(pid); if (!p || !p.nuvem) return p;
+    const r = await Nuvem.rest('criancas?id=eq.' + p.nuvem.id + '&select=id', { method: 'DELETE', headers: { Prefer: 'return=representation' } });
+    if (!r || !r.length) throw new Nuvem.ErroNuvem('Só quem tem o cadastro pode apagar a cópia da nuvem.', 'sem_permissao', 403);
+    delete p.nuvem; await DB.profiles.save(p);
+    return p;
+  }
+
+  return { uuid, preparar, situacao, temAutorizacao, enviar, listar, acessos, apagarDaNuvem };
+})();
+
+;
 /* ===== js/plataforma/conta-tela.js ===== */
 /* =========================================================
    conta-tela.js — ABA "CONTA" NA ÁREA DOS RESPONSÁVEIS
@@ -968,12 +1108,13 @@ const ContaTela = (() => {
           <div class="field"><label for="c-papel">Tipo de conta</label><select id="c-papel">${Object.entries(PAPEL).map(([k, l]) => `<option value="${k}" ${conta && conta.papel === k ? 'selected' : ''}>${e(l)}</option>`).join('')}</select></div>
           <div class="field" id="c-reg-campo" ${conta && conta.papel === 'profissional' ? '' : 'hidden'}><label for="c-reg">Registro profissional (opcional)</label><input id="c-reg" maxlength="40" value="${e(conta && conta.registro_profissional || '')}"></div>
           <button class="btn small" type="submit" ${conta ? '' : 'disabled'}>Salvar</button></form>
-        <p class="small muted" style="margin-top:12px">Nesta etapa a conta guarda só os seus dados. Os perfis das crianças continuam neste aparelho; a sincronização chega nas próximas etapas.</p></div>
+        <p class="small muted" style="margin-top:12px">Os perfis só vão para a nuvem quando você toca em “Enviar”. A atualização automática chega numa próxima etapa.</p></div>
       <div class="card"><h3>Aceites</h3>${lista}
         ${opcionalFaltando ? '<button class="btn secondary small" id="c-opcional">Autorizar dados das crianças na nuvem</button>' : ''}
         <h3 style="margin-top:16px">Segurança</h3>
         <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn secondary small" id="c-trocar">Trocar senha</button><button class="btn secondary small" id="c-sair">Sair desta conta</button></div></div>
-      </div>`;
+      </div><div id="c-criancas"></div>`;
+    if (!faltam.length && !falha) secaoCriancas(U.$('#c-criancas', body), u, redraw, tem('dados_de_criancas_na_nuvem'));
 
     const papelSel = U.$('#c-papel', body);
     papelSel.onchange = () => { U.$('#c-reg-campo', body).hidden = papelSel.value !== 'profissional'; };
@@ -1009,6 +1150,78 @@ const ContaTela = (() => {
       if (!ok) return;
       await Nuvem.sair(); modo = 'entrar'; avisoEmail = ''; U.toast('Você saiu da conta.', 'ok'); redraw();
     };
+  }
+
+  /* ---------- Crianças na nuvem ---------- */
+  const fmt = ts => ts ? new Date(ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+
+  async function secaoCriancas(box, u, redraw, autorizado) {
+    box.innerHTML = '<div class="card" style="margin-top:16px"><p>Carregando as crianças…</p></div>';
+    let locais = [], nuvem = [], falha = null;
+    try { [locais, nuvem] = await Promise.all([DB.profiles.all(), PerfisNuvem.listar()]); } catch (err) { falha = err; }
+    if (falha) { box.innerHTML = `<div class="card" style="margin-top:16px" role="alert"><p>${e(falha.message)}</p></div>`; return; }
+    const porId = {}; nuvem.forEach(c => { porId[c.id] = c; });
+    const ligados = new Set();
+    const linhaLocal = p => {
+      const sit = PerfisNuvem.situacao(p, u), c = sit === 'nuvem' ? porId[p.nuvem.id] : null;
+      if (c) ligados.add(c.id);
+      const perm = c ? Permissoes.de(c.vinculo) : null;
+      let estado, botoes = '';
+      if (sit === 'local') {
+        estado = '<span class="pill">Só neste aparelho</span>';
+        botoes = `<button class="btn small" data-env="${p.id}">Enviar para a nuvem</button>`;
+      } else if (sit === 'outra-conta') {
+        const oc = porId[p.nuvem.id];
+        if (oc) { ligados.add(oc.id); botoes = `<button class="btn small secondary" data-ac="${e(oc.id)}" data-nome="${e(p.name)}">Quem tem acesso</button>`; }
+        estado = '<span class="pill">Enviado por outra conta</span>';
+      } else if (!c) {
+        estado = '<span class="pill">Cópia na nuvem não encontrada</span>';
+        botoes = `<button class="btn small secondary" data-env="${p.id}">Enviar de novo</button>`;
+      } else {
+        estado = `<span class="pill ok">Na nuvem</span> <span class="small muted">enviado em ${e(fmt(p.nuvem.enviadoEm))}</span>`;
+        botoes = `${perm.editar ? `<button class="btn small secondary" data-env="${p.id}">Atualizar cópia</button>` : ''}<button class="btn small secondary" data-ac="${e(c.id)}" data-nome="${e(p.name)}">Quem tem acesso</button>${perm.excluir ? `<button class="btn small danger" data-apg="${p.id}">Apagar da nuvem</button>` : ''}`;
+      }
+      return `<li style="padding:10px 0;border-bottom:1px solid var(--border)"><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><b>${e(p.name)}</b> ${estado}</div>
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px">${botoes}</div></li>`;
+    };
+    const htmlLocais = locais.map(linhaLocal).join('');
+    const soNuvem = nuvem.filter(c => !ligados.has(c.id));
+    const htmlNuvem = soNuvem.map(c => `<li style="padding:10px 0;border-bottom:1px solid var(--border)"><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><b>${e(c.nome)}</b> <span class="pill info">Na nuvem, não neste aparelho</span></div>
+        <p class="small muted" style="margin:4px 0">${e(Permissoes.descrever(c.vinculo || {}).join(' · '))}</p>
+        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small secondary" data-ac="${e(c.id)}" data-nome="${e(c.nome)}">Quem tem acesso</button></div></li>`).join('');
+
+    box.innerHTML = `<div class="card" style="margin-top:16px"><h3>Crianças na nuvem <span class="pill info">em teste</span></h3>
+      <p class="small muted">Use só perfis fictícios neste ambiente. Fotos e gravações nunca são enviadas.</p>
+      ${autorizado ? '' : '<p class="note">Para enviar um perfil, autorize antes “Dados das crianças na nuvem” no quadro Aceites.</p>'}
+      ${locais.length ? `<h4 style="margin:12px 0 0">Neste aparelho</h4><ul class="list-clean">${htmlLocais}</ul>` : '<p class="small">Nenhum perfil neste aparelho.</p>'}
+      ${soNuvem.length ? `<h4 style="margin:16px 0 0">Só na nuvem</h4><p class="small muted">Trazer para este aparelho chega numa próxima etapa.</p><ul class="list-clean">${htmlNuvem}</ul>` : ''}</div>`;
+
+    U.$$('[data-env]', box).forEach(b => b.onclick = async () => {
+      const pid = +b.dataset.env;
+      try { await ocupado(b, () => PerfisNuvem.enviar(pid)); U.toast('Perfil enviado para a nuvem.', 'ok'); redraw(); }
+      catch (err) {
+        if (err.codigo === 'nao_encontrada') {
+          const ok = await U.confirm('Cópia não encontrada', 'A cópia deste perfil não existe mais na nuvem ou você perdeu o acesso. Enviar como uma cópia nova?', 'Enviar cópia nova');
+          if (!ok) return;
+          const p = await DB.profiles.get(pid); delete p.nuvem; await DB.profiles.save(p);
+          try { await PerfisNuvem.enviar(pid); U.toast('Perfil enviado para a nuvem.', 'ok'); redraw(); } catch (e2) { erro(e2); }
+        } else erro(err);
+      }
+    });
+    U.$$('[data-ac]', box).forEach(b => b.onclick = () => verAcessos(b.dataset.ac, b.dataset.nome));
+    U.$$('[data-apg]', box).forEach(b => b.onclick = async () => {
+      const ok = await U.confirm('Apagar da nuvem', 'A cópia na nuvem e todos os acessos de outras pessoas a esta criança serão apagados. O perfil e o progresso neste aparelho continuam aqui.', 'Apagar da nuvem', 'danger');
+      if (!ok) return;
+      try { await PerfisNuvem.apagarDaNuvem(+b.dataset.apg); U.toast('Cópia da nuvem apagada. O perfil continua neste aparelho.', 'ok'); redraw(); } catch (err) { erro(err); }
+    });
+  }
+
+  async function verAcessos(criancaId, nome) {
+    let lista;
+    try { lista = await PerfisNuvem.acessos(criancaId); } catch (err) { return erro(err); }
+    const linhas = lista.map(v => `<li style="padding:8px 0;border-bottom:1px solid var(--border)"><b>${e(v.nome)}</b>${v.voce ? ' <span class="pill info">você</span>' : ''}
+      <div class="small">${e(Permissoes.PAPEL[v.papel] || v.papel)}</div><div class="small muted">${e(Permissoes.descrever(v).join(' · '))}</div></li>`).join('');
+    await U.modal({ title: 'Quem tem acesso a ' + nome, body: `<ul class="list-clean">${linhas}</ul><p class="small muted" style="margin-top:8px">Convidar outras pessoas chega na próxima etapa.</p>`, buttons: [{ label: 'Fechar', value: true }] });
   }
 
   /** Janela para criar uma nova senha (troca normal ou volta do link de recuperação). */
@@ -8819,7 +9032,7 @@ const Parent = (() => {
     U.$('#pin', body).onclick = async () => { await createPin(); };
     U.$('#del', body).onclick = async () => {
       const typed = await U.modal({
-        title: 'Excluir perfil', body: `<p>Esta ação não pode ser desfeita. Para confirmar, digite o nome <b>${e(p.name)}</b>:</p><div class="field"><input id="cname" aria-label="Nome"></div>`,
+        title: 'Excluir perfil', body: `<p>Esta ação não pode ser desfeita. Para confirmar, digite o nome <b>${e(p.name)}</b>:</p>${p.nuvem ? '<p class="small">Este perfil também tem uma cópia na nuvem, que <b>não</b> é apagada aqui. Para apagá-la, use a aba ☁️ Conta antes.</p>' : ''}<div class="field"><input id="cname" aria-label="Nome"></div>`,
         buttons: [{ label: 'Cancelar', value: null, cls: 'secondary' }, { label: 'Excluir', cls: 'danger', value: back => U.$('#cname', back).value }]
       });
       if (typed == null) return;

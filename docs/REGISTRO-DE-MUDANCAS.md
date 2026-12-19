@@ -70,3 +70,9 @@ Testes: ver relatório da Etapa 2. Como voltar atrás: restaurar `conexoes-dev-e
 - `js/dados/esquema.js`: chave `nuvemSessao` (credencial, nunca sincroniza).
 - `js/app.js`: trata a volta do link do e-mail ao abrir.
 - Teste `conta.py` (33 verificações, Supabase simulado).
+
+## Etapa 5 — Perfis e permissões (18/12/2026, só ambiente de testes)
+- `js/plataforma/perfis-nuvem.js`: `Permissoes` (mesma regra do banco, só para exibir) e `PerfisNuvem` (enviar/atualizar cópia, listar, quem tem acesso, apagar da nuvem). UUID gerado no aparelho; fotos e áudios embutidos são retirados antes do envio; o perfil local guarda `nuvem: { id, conta, enviadoEm }`.
+- `js/plataforma/conta-tela.js`: quadro "Crianças na nuvem" (neste aparelho / só na nuvem / enviado por outra conta) e janela "Quem tem acesso".
+- `js/areas/parent.js`: ao excluir um perfil local que tem cópia na nuvem, avisa que a cópia não é apagada.
+- Testes: `perfis.py` (28), `simulador_supabase.py` (Supabase simulado compartilhado).

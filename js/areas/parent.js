@@ -630,7 +630,7 @@ const Parent = (() => {
     U.$('#pin', body).onclick = async () => { await createPin(); };
     U.$('#del', body).onclick = async () => {
       const typed = await U.modal({
-        title: 'Excluir perfil', body: `<p>Esta ação não pode ser desfeita. Para confirmar, digite o nome <b>${e(p.name)}</b>:</p><div class="field"><input id="cname" aria-label="Nome"></div>`,
+        title: 'Excluir perfil', body: `<p>Esta ação não pode ser desfeita. Para confirmar, digite o nome <b>${e(p.name)}</b>:</p>${p.nuvem ? '<p class="small">Este perfil também tem uma cópia na nuvem, que <b>não</b> é apagada aqui. Para apagá-la, use a aba ☁️ Conta antes.</p>' : ''}<div class="field"><input id="cname" aria-label="Nome"></div>`,
         buttons: [{ label: 'Cancelar', value: null, cls: 'secondary' }, { label: 'Excluir', cls: 'danger', value: back => U.$('#cname', back).value }]
       });
       if (typed == null) return;

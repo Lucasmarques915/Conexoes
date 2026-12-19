@@ -6,6 +6,7 @@
  "js/dados/esquema.js",
  "js/plataforma/config.js",
  "js/plataforma/auth.js",
+ "js/plataforma/perfis-nuvem.js",
  "js/plataforma/conta-tela.js",
  "js/midia/audio.js",
  "js/midia/voice.js",

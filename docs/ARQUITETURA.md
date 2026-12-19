@@ -13,7 +13,7 @@ Atualizado na Etapa 3 (18/12/2026).
 |---|---|---|
 | `nucleo/` | utils, gender, fittext, icons, ui | Funções comuns, concordância de gênero, textos que cabem, ícones, componentes visuais |
 | `dados/` | db, esquema | Banco local (IndexedDB) e mapa de todos os dados |
-| `plataforma/` | config | Endereço e chave publicável do Supabase por ambiente (vazios até a Etapa 4) |
+| `plataforma/` | config, auth, perfis-nuvem, conta-tela | Endereço e chave publicável por ambiente; conta (Nuvem); perfis na nuvem e permissões; aba ☁️ Conta |
 | `midia/` | audio, voice, aacvoice | Narração, efeitos, vozes da nuvem, voz gravada da prancha |
 | `visual/` | scenes, scenery, chars, avatar, illustrations, prancha-imagens, gameicons-data, gameicons | Cenários, personagens, ilustrações e ícones |
 | `conteudo/` | content, content2, personal, narrator, stories, situations, videos-data, tips | Conteúdo pedagógico e roteiros |

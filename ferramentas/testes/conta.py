@@ -3,79 +3,12 @@ O Supabase é SIMULADO aqui (sem internet): as respostas imitam o formato real
 de /auth/v1 e /rest/v1. O teste real é feito no projeto Conexões Desenvolvimento.
 Servidores: dev em 8766 (com env.js); cópia oficial em 8797."""
 import asyncio, json, re, time, uuid
-from urllib.parse import urlparse, parse_qs
 from playwright.async_api import async_playwright
 from telas import pin
-
-URL = 'https://nkaiviyhsbrtmibxecsa.supabase.co'
+from simulador_supabase import Falso, URL
 res = []
 def ok(nome, cond, extra=''):
     res.append((nome, bool(cond))); print(('PASSOU ' if cond else 'FALHOU ') + nome + (' — ' + str(extra) if extra else ''))
-
-class Falso:
-    """Supabase simulado em memória."""
-    def __init__(s):
-        s.usuarios = {}; s.contas = {}; s.consent = []; s.chamadas = []; s.tokens = {}; s.confirmar = True
-    def sessao(s, uid):
-        t = 'tok-' + uuid.uuid4().hex; s.tokens[t] = uid
-        u = s.usuarios[uid]
-        return {'access_token': t, 'refresh_token': 'ref-' + uid, 'expires_in': 3600, 'expires_at': int(time.time()) + 3600,
-                'token_type': 'bearer', 'user': {'id': uid, 'email': u['email']}}
-    def quem(s, h):
-        a = h.get('authorization', '')
-        return s.tokens.get(a.replace('Bearer ', ''))
-    async def rota(s, route):
-        r = route.request; u = urlparse(r.url); q = parse_qs(u.query); h = r.headers
-        corpo = json.loads(r.post_data) if r.post_data else None
-        s.chamadas.append((r.method, u.path, dict(h)))
-        def resp(st, body=None): return route.fulfill(status=st, content_type='application/json', body=json.dumps(body) if body is not None else '',
-                                                      headers={'access-control-allow-origin': '*'})
-        if r.method == 'OPTIONS': return await route.fulfill(status=200, headers={'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*'})
-        if h.get('apikey') != 'sb_publishable_CkowLUGUVcwxQwNwiDFOpA_uD75anXM': return await resp(401, {'message': 'Invalid API key'})
-        p = u.path
-        if p == '/auth/v1/signup':
-            if any(x['email'] == corpo['email'] for x in s.usuarios.values()): return await resp(422, {'code': 422, 'error_code': 'user_already_exists', 'msg': 'User already registered'})
-            uid = str(uuid.uuid4()); s.usuarios[uid] = {'email': corpo['email'], 'senha': corpo['password'], 'confirmado': not s.confirmar, 'redirect': q.get('redirect_to', [''])[0]}
-            papel = corpo['data'].get('papel'); s.contas[uid] = {'id': uid, 'nome': corpo['data'].get('nome'), 'papel': papel if papel in ('responsavel', 'profissional') else 'responsavel', 'registro_profissional': None}
-            if s.confirmar: return await resp(200, {'id': uid, 'email': corpo['email']})
-            return await resp(200, s.sessao(uid))
-        if p == '/auth/v1/token':
-            g = q['grant_type'][0]
-            if g == 'password':
-                for uid, x in s.usuarios.items():
-                    if x['email'] == corpo['email'] and x['senha'] == corpo['password']:
-                        if not x['confirmado']: return await resp(400, {'code': 400, 'error_code': 'email_not_confirmed', 'msg': 'Email not confirmed'})
-                        return await resp(200, s.sessao(uid))
-                return await resp(400, {'code': 400, 'error_code': 'invalid_credentials', 'msg': 'Invalid login credentials'})
-            if g == 'refresh_token':
-                uid = corpo['refresh_token'].replace('ref-', '')
-                return await resp(200, s.sessao(uid)) if uid in s.usuarios else await resp(400, {'error_code': 'refresh_token_not_found'})
-        if p == '/auth/v1/user':
-            uid = s.quem(h)
-            if not uid: return await resp(401, {'error_code': 'bad_jwt'})
-            if r.method == 'PUT': s.usuarios[uid]['senha'] = corpo['password']
-            return await resp(200, {'id': uid, 'email': s.usuarios[uid]['email']})
-        if p == '/auth/v1/logout':
-            s.tokens.pop(h.get('authorization', '').replace('Bearer ', ''), None); return await resp(204)
-        if p == '/auth/v1/recover': return await resp(200, {})
-        uid = s.quem(h)
-        if p.startswith('/rest/v1/'):
-            if not uid: return await resp(401, {'code': '42501', 'message': 'permission denied'})
-            t = p.split('/')[-1]
-            if t == 'contas':
-                if r.method == 'GET': return await resp(200, [s.contas[uid]])
-                if r.method == 'PATCH': s.contas[uid].update(corpo); return await resp(204)
-            if t == 'consentimentos':
-                if r.method == 'GET': return await resp(200, [c for c in s.consent if c['usuario_id'] == uid and not c['revogado_em']])
-                if r.method == 'POST':
-                    for c in corpo: s.consent.append(dict(c, id=str(uuid.uuid4()), usuario_id=uid, aceito_em='2026-12-18T20:00:00Z', revogado_em=None))
-                    return await resp(201)
-                if r.method == 'PATCH':
-                    cid = q['id'][0].replace('eq.', '')
-                    for c in s.consent:
-                        if c['id'] == cid and c['usuario_id'] == uid: c['revogado_em'] = corpo['revogado_em']
-                    return await resp(204)
-        return await resp(404, {'message': 'não simulado: ' + p})
 
 async def texto(pg): return await pg.evaluate("document.querySelector('#app').textContent")
 
@@ -136,7 +69,7 @@ async def main():
         ok('dados das crianças na nuvem continua opcional e não marcado', not any(c['tipo'] == 'dados_de_criancas_na_nuvem' for c in sb.consent))
         t = await texto(pg)
         ok('painel mostra e-mail, tipo de conta e aceites', 'bia@teste.local' in t and 'Aceites' in t and 'Termos de uso' in t)
-        ok('painel diz que as crianças continuam só no aparelho nesta etapa', 'continuam neste aparelho' in t)
+        ok('painel diz que perfis só vão para a nuvem ao tocar em Enviar', 'só vão para a nuvem quando você toca' in t)
 
         # autorizar e retirar o opcional
         await pg.click('#c-opcional'); await pg.wait_for_timeout(300)
