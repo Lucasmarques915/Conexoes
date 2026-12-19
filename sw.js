@@ -1,6 +1,6 @@
 /* Service worker: guarda os arquivos do jogo para uso offline
    (ativo quando o jogo é servido por http/https). */
-const CACHE = "desenvolvendo-habilidades-v175";
+const CACHE = "desenvolvendo-habilidades-v176";
 const FILES = ['./', './index.html', './env.js', './js/bundle.js?v=0a353c60', './manifest.json', './icon.svg', './css/styles.css',
   './assets/scenarios/classroom/classroom-960.webp?v=10', './assets/scenarios/clinic/clinic-960.webp?v=10', './assets/scenarios/digital-world/digital-world-960.webp?v=10', './assets/scenarios/home/home-960.webp?v=10', './assets/scenarios/park/park-960.webp?v=10', './assets/scenarios/playground/playground-960.webp?v=10', './assets/scenarios/public-transport/public-transport-960.webp?v=10', './assets/scenarios/restaurant/restaurant-960.webp?v=10', './assets/scenarios/sports/sports-960.webp?v=10', './assets/scenarios/street/street-960.webp?v=10', './assets/scenarios/party/party-960.webp?v=10', './assets/scenarios/supermarket/supermarket-960.webp?v=10', './assets/kids/bia-alegria.webp?v=3', './assets/kids/bia-calma.webp?v=3', './assets/kids/bia-medo.webp?v=3', './assets/kids/bia-nojo.webp?v=3', './assets/kids/bia-raiva.webp?v=3', './assets/kids/bia-surpresa.webp?v=3', './assets/kids/bia-tristeza.webp?v=3', './assets/kids/caio-alegria.webp?v=3', './assets/kids/caio-calma.webp?v=3', './assets/kids/caio-medo.webp?v=3', './assets/kids/caio-nojo.webp?v=3', './assets/kids/caio-raiva.webp?v=3', './assets/kids/caio-surpresa.webp?v=3', './assets/kids/caio-tristeza.webp?v=3', './assets/kids/lia-alegria.webp?v=3', './assets/kids/lia-calma.webp?v=3', './assets/kids/lia-medo.webp?v=3', './assets/kids/lia-nojo.webp?v=3', './assets/kids/lia-raiva.webp?v=3', './assets/kids/lia-surpresa.webp?v=3', './assets/kids/lia-tristeza.webp?v=3', './assets/kids/teo-alegria.webp?v=3', './assets/kids/teo-calma.webp?v=3', './assets/kids/teo-medo.webp?v=3', './assets/kids/teo-nojo.webp?v=3', './assets/kids/teo-raiva.webp?v=3', './assets/kids/teo-surpresa.webp?v=3', './assets/kids/teo-tristeza.webp?v=3',
   './css/theme.css', './assets/ui/banner-teo.webp', './assets/ui/controller.webp', './assets/ui/medal.webp', './assets/ui/people.webp', './assets/ui/rocket.webp', './assets/ui/smile.webp', './assets/ui/star.webp', './assets/ui/target.webp', './assets/ui/trophy.webp', './assets/fonts/poppins-bold.woff', './assets/fonts/poppins-medium.woff', './assets/fonts/poppins-regular.woff',
@@ -11,12 +11,16 @@ self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c =>
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
+  // Só guarda arquivos do próprio jogo. Chamadas à nuvem (Supabase, Asaas, vozes) nunca passam pelo
+  // cache: a resposta é de uma conta e de um momento, e guardá-la mostraria dados velhos ou de outra pessoa.
+  if (new URL(e.request.url).origin !== self.location.origin) return;
   // índice das ilustrações: sempre busca a versão nova (aprovações recentes), com cópia para usar sem internet
   if (/\/assets\/ilustracoes\/(indice|manuais)\.json/.test(e.request.url)) {
     e.respondWith(fetch(e.request).then(resp => { if (resp.ok) { const copy = resp.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); } return resp; }).catch(() => caches.match(e.request)));
     return;
   }
   e.respondWith(caches.match(e.request).then(r => r || fetch(e.request).then(resp => {
-    const copy = resp.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return resp;
+    if (resp.ok) { const copy = resp.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
+    return resp;
   }).catch(() => caches.match('./index.html'))));
 });
