@@ -338,3 +338,4 @@ grant execute on function public.asaas_pode_testar(uuid, text), public.asaas_che
   public.asaas_processar_evento(jsonb), public.asaas_dados_cancelamento(uuid), public.asaas_marcar_cancelada(uuid, boolean)
   to service_role;
 grant select on public.assinaturas to service_role;
+grant select on public.planos to service_role;   -- o projeto não dá acesso automático às tabelas novas
