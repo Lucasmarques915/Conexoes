@@ -65,6 +65,7 @@ const App = {
       AssinaturaTela.aoAbrir();     // volta da página de pagamento
       await Assinatura.carregar();  // última confirmação guardada (vale 7 dias sem internet)
       Assinatura.atualizar().catch(() => { });
+      if (typeof Sinc !== 'undefined') Sinc.ligar();   // sincronização automática (Etapa 7)
     }
     await Voice.loadConfig();
     await Illu.load();

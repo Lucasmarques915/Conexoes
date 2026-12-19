@@ -77,7 +77,15 @@ const DB = (() => {
     }
     return wrap(tx(store, 'readwrite').put(obj));
   }
+  /** Identificador universal: o mesmo registro nunca duplica na nuvem, venha de que aparelho vier. */
+  function novoUid() {
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
+    const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+    const h = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  }
   async function add(store, obj) {
+    if ((store === 'attempts' || store === 'sessions') && obj && !obj.uid) obj = Object.assign({}, obj, { uid: novoUid() });
     const key = memoryMode ? await putRaw(store, obj) : await wrap(tx(store, 'readwrite').add(obj));
     emit({ store, op: 'add', key, ts: Date.now() }); return key;
   }
@@ -119,6 +127,12 @@ const DB = (() => {
   };
   const attempts = { add: a => add('attempts', typeof Gender !== 'undefined' ? Gender.rec(a) : a), byProfile: id => byProfile('attempts', id) };
   const sessions = { add: s => add('sessions', s), byProfile: id => byProfile('sessions', id) };
+  /* Gravações da própria sincronização: não geram aviso de mudança (senão ela se chamaria sem parar). */
+  const silencioso = {
+    put: (store, obj) => putRaw(store, obj),
+    add: (store, obj) => memoryMode ? putRaw(store, obj) : wrap(tx(store, 'readwrite').add(obj)),
+    del: async (store, key) => { if (memoryMode) { const k = store === 'settings' ? 'key' : 'id'; mem[store] = mem[store].filter(x => x[k] !== key); } else await wrap(tx(store, 'readwrite').delete(key)); }
+  };
   const settings = {
     async get(key, def = null) { const r = await get('settings', key); return r ? r.value : def; },
     set: (key, value) => put('settings', { key, value }),
@@ -130,7 +144,7 @@ const DB = (() => {
     const data = { app: 'amigos-do-mundo', version: VERSION, exportedAt: new Date().toISOString() };
     for (const s of STORES) data[s] = await getAll(s);
     // chaves de serviços de voz e a sessão da conta na nuvem não vão para o arquivo de backup
-    const FORA = ['voiceConfig', 'nuvemSessao', 'assinaturaCache'];
+    const FORA = ['voiceConfig', 'nuvemSessao', 'assinaturaCache', 'dispositivoId', 'nuvemCursor'];
     data.settings = data.settings.filter(x => !FORA.includes(x.key));
     // preferências do espaço de tranquilidade (ficam fora do banco)
     data.local = {};
@@ -157,14 +171,14 @@ const DB = (() => {
     if (err) throw new Error(err);
     // mantém as credenciais deste aparelho (voz e conta na nuvem); nunca vêm de um arquivo
     const manter = [];
-    for (const k of ['voiceConfig', 'nuvemSessao', 'assinaturaCache']) { const v = await get('settings', k); if (v) manter.push(v); }
+    for (const k of ['voiceConfig', 'nuvemSessao', 'assinaturaCache', 'dispositivoId', 'nuvemCursor']) { const v = await get('settings', k); if (v) manter.push(v); }
     for (const s of STORES) await clear(s);
-    for (const s of STORES) for (const row of data[s]) if (!(s === 'settings' && row && ['voiceConfig', 'nuvemSessao', 'assinaturaCache'].includes(row.key))) await put(s, row);
+    for (const s of STORES) for (const row of data[s]) if (!(s === 'settings' && row && ['voiceConfig', 'nuvemSessao', 'assinaturaCache', 'dispositivoId', 'nuvemCursor'].includes(row.key))) await put(s, row);
     for (const v of manter) await put('settings', v);
     if (data.local && typeof data.local === 'object') {
       try { Object.entries(data.local).forEach(([k, v]) => { if (k.startsWith('calm-') && typeof v === 'string') localStorage.setItem(k, v); }); } catch (e) { /* segue */ }
     }
   }
 
-  return { open, requestPersistence, onChange, profiles, attempts, sessions, settings, exportAll, importAll, validateBackup, isMemoryMode: () => memoryMode };
+  return { open, requestPersistence, onChange, profiles, attempts, sessions, settings, silencioso, novoUid, exportAll, importAll, validateBackup, isMemoryMode: () => memoryMode };
 })();

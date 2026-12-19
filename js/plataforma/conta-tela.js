@@ -71,6 +71,7 @@ const ContaTela = (() => {
       try {
         if (modo === 'entrar') {
           await ocupado(btn, () => Nuvem.entrar(email, U.$('#c-senha', f).value));
+          if (typeof Sinc !== 'undefined') Sinc.agendar(800);
           avisoEmail = ''; U.toast('Você entrou na sua conta.', 'ok'); redraw();
         } else if (modo === 'criar') {
           const papel = (U.$('input[name=c-papel]:checked', f) || {}).value;
@@ -172,6 +173,13 @@ const ContaTela = (() => {
   /* ---------- Crianças na nuvem ---------- */
   const fmt = ts => ts ? new Date(ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
 
+  function textoSinc() {
+    const est = typeof Sinc !== 'undefined' ? Sinc.estado() : {};
+    if (!navigator.onLine) return 'Sem internet: as mudanças ficam guardadas e vão quando a conexão voltar.';
+    if (est.erro) return 'Última tentativa de sincronizar falhou. O jogo tenta de novo sozinho.';
+    if (est.ultima) return 'Sincronização automática · última às ' + new Date(est.ultima).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '.';
+    return 'Sincronização automática ligada.';
+  }
   async function secaoCriancas(box, u, redraw, autorizado) {
     box.innerHTML = '<div class="card" style="margin-top:16px"><p>Carregando as crianças…</p></div>';
     let locais = [], nuvem = [], falha = null;
@@ -199,8 +207,8 @@ const ContaTela = (() => {
         estado = '<span class="pill">Cópia na nuvem não encontrada</span>';
         botoes = `<button class="btn small secondary" data-env="${p.id}">Enviar de novo</button>`;
       } else {
-        estado = `<span class="pill ok">Na nuvem</span> <span class="small muted">enviado em ${e(fmt(p.nuvem.enviadoEm))}</span>`;
-        botoes = `${perm.editar ? `<button class="btn small secondary" data-env="${p.id}">Atualizar cópia</button>` : ''}<button class="btn small secondary" data-ac="${e(c.id)}" data-nome="${e(p.name)}">${perm.administrar ? 'Acessos e convites' : 'Quem tem acesso'}</button>${perm.excluir ? `<button class="btn small danger" data-apg="${p.id}">Apagar da nuvem</button>` : ''}`;
+        estado = `<span class="pill ok">Na nuvem</span> <span class="small muted">${perm.editar || perm.registrar ? 'sincroniza sozinho' : 'só recebe (você não pode alterar)'}</span>`;
+        botoes = `<button class="btn small secondary" data-ac="${e(c.id)}" data-nome="${e(p.name)}">${perm.administrar ? 'Acessos e convites' : 'Quem tem acesso'}</button>${perm.excluir ? `<button class="btn small danger" data-apg="${p.id}">Apagar da nuvem</button>` : ''}`;
       }
       return `<li style="padding:10px 0;border-bottom:1px solid var(--border)"><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><b>${e(p.name)}</b> ${estado}</div>
         <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px">${botoes}</div></li>`;
@@ -209,13 +217,14 @@ const ContaTela = (() => {
     const soNuvem = nuvem.filter(c => !ligados.has(c.id));
     const htmlNuvem = soNuvem.map(c => `<li style="padding:10px 0;border-bottom:1px solid var(--border)"><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><b>${e(c.nome)}</b> <span class="pill info">Na nuvem, não neste aparelho</span></div>
         <p class="small muted" style="margin:4px 0">${e(Permissoes.descrever(c.vinculo || {}).join(' · '))}</p>
-        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small secondary" data-ac="${e(c.id)}" data-nome="${e(c.nome)}">${Permissoes.de(c.vinculo).administrar ? 'Acessos e convites' : 'Quem tem acesso'}</button></div></li>`).join('');
+        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small" data-baixar="${e(c.id)}">Baixar neste aparelho</button><button class="btn small secondary" data-ac="${e(c.id)}" data-nome="${e(c.nome)}">${Permissoes.de(c.vinculo).administrar ? 'Acessos e convites' : 'Quem tem acesso'}</button></div></li>`).join('');
 
     box.innerHTML = `<div class="card" style="margin-top:16px"><h3>Crianças na nuvem <span class="pill info">em teste</span></h3>
       <p class="small muted">Use só perfis fictícios neste ambiente. Fotos e gravações nunca são enviadas.</p>
+      <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0"><span class="small" id="c-sinc-estado">${e(textoSinc())}</span><button class="btn small secondary" id="c-sinc">Sincronizar agora</button></div>
       ${autorizado ? '' : '<p class="note">Para enviar um perfil, autorize antes “Dados das crianças na nuvem” no quadro Aceites.</p>'}
       ${locais.length ? `<h4 style="margin:12px 0 0">Neste aparelho</h4><ul class="list-clean">${htmlLocais}</ul>` : '<p class="small">Nenhum perfil neste aparelho.</p>'}
-      ${soNuvem.length ? `<h4 style="margin:16px 0 0">Só na nuvem</h4><p class="small muted">Trazer para este aparelho chega numa próxima etapa.</p><ul class="list-clean">${htmlNuvem}</ul>` : ''}</div>`;
+      ${soNuvem.length ? `<h4 style="margin:16px 0 0">Só na nuvem</h4><p class="small muted">Foram apagadas só deste aparelho. Toque em “Baixar” para trazer de volta.</p><ul class="list-clean">${htmlNuvem}</ul>` : ''}</div>`;
 
     U.$$('[data-env]', box).forEach(b => b.onclick = async () => {
       const pid = +b.dataset.env;
@@ -230,6 +239,16 @@ const ContaTela = (() => {
       }
     });
     U.$$('[data-ac]', box).forEach(b => b.onclick = () => ConvitesTela.gerenciar(b.dataset.ac, b.dataset.nome, redraw));
+    U.$$('[data-baixar]', box).forEach(b => b.onclick = async () => {
+      try { await ocupado(b, () => Sinc.baixarDeNovo(b.dataset.baixar)); U.toast('Criança trazida para este aparelho.', 'ok'); redraw(); } catch (err) { erro(err); }
+    });
+    const bs = U.$('#c-sinc', box);
+    if (bs) bs.onclick = async () => {
+      if (!navigator.onLine) return U.toast('Sem internet agora. A sincronização acontece sozinha quando a conexão voltar.', 'info', 5000);
+      await ocupado(bs, () => Sinc.agora());
+      const est = Sinc.estado();
+      if (est.erro) U.toast('Não foi possível sincronizar agora: ' + est.erro, 'err', 6000); else { U.toast('Tudo sincronizado.', 'ok'); redraw(); }
+    };
     U.$$('[data-apg]', box).forEach(b => b.onclick = async () => {
       const ok = await U.confirm('Apagar da nuvem', 'A cópia na nuvem e todos os acessos de outras pessoas a esta criança serão apagados. O perfil e o progresso neste aparelho continuam aqui.', 'Apagar da nuvem', 'danger');
       if (!ok) return;

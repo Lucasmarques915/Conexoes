@@ -440,7 +440,15 @@ const DB = (() => {
     }
     return wrap(tx(store, 'readwrite').put(obj));
   }
+  /** Identificador universal: o mesmo registro nunca duplica na nuvem, venha de que aparelho vier. */
+  function novoUid() {
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
+    const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+    const h = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  }
   async function add(store, obj) {
+    if ((store === 'attempts' || store === 'sessions') && obj && !obj.uid) obj = Object.assign({}, obj, { uid: novoUid() });
     const key = memoryMode ? await putRaw(store, obj) : await wrap(tx(store, 'readwrite').add(obj));
     emit({ store, op: 'add', key, ts: Date.now() }); return key;
   }
@@ -482,6 +490,12 @@ const DB = (() => {
   };
   const attempts = { add: a => add('attempts', typeof Gender !== 'undefined' ? Gender.rec(a) : a), byProfile: id => byProfile('attempts', id) };
   const sessions = { add: s => add('sessions', s), byProfile: id => byProfile('sessions', id) };
+  /* Gravações da própria sincronização: não geram aviso de mudança (senão ela se chamaria sem parar). */
+  const silencioso = {
+    put: (store, obj) => putRaw(store, obj),
+    add: (store, obj) => memoryMode ? putRaw(store, obj) : wrap(tx(store, 'readwrite').add(obj)),
+    del: async (store, key) => { if (memoryMode) { const k = store === 'settings' ? 'key' : 'id'; mem[store] = mem[store].filter(x => x[k] !== key); } else await wrap(tx(store, 'readwrite').delete(key)); }
+  };
   const settings = {
     async get(key, def = null) { const r = await get('settings', key); return r ? r.value : def; },
     set: (key, value) => put('settings', { key, value }),
@@ -493,7 +507,7 @@ const DB = (() => {
     const data = { app: 'amigos-do-mundo', version: VERSION, exportedAt: new Date().toISOString() };
     for (const s of STORES) data[s] = await getAll(s);
     // chaves de serviços de voz e a sessão da conta na nuvem não vão para o arquivo de backup
-    const FORA = ['voiceConfig', 'nuvemSessao', 'assinaturaCache'];
+    const FORA = ['voiceConfig', 'nuvemSessao', 'assinaturaCache', 'dispositivoId', 'nuvemCursor'];
     data.settings = data.settings.filter(x => !FORA.includes(x.key));
     // preferências do espaço de tranquilidade (ficam fora do banco)
     data.local = {};
@@ -520,16 +534,16 @@ const DB = (() => {
     if (err) throw new Error(err);
     // mantém as credenciais deste aparelho (voz e conta na nuvem); nunca vêm de um arquivo
     const manter = [];
-    for (const k of ['voiceConfig', 'nuvemSessao', 'assinaturaCache']) { const v = await get('settings', k); if (v) manter.push(v); }
+    for (const k of ['voiceConfig', 'nuvemSessao', 'assinaturaCache', 'dispositivoId', 'nuvemCursor']) { const v = await get('settings', k); if (v) manter.push(v); }
     for (const s of STORES) await clear(s);
-    for (const s of STORES) for (const row of data[s]) if (!(s === 'settings' && row && ['voiceConfig', 'nuvemSessao', 'assinaturaCache'].includes(row.key))) await put(s, row);
+    for (const s of STORES) for (const row of data[s]) if (!(s === 'settings' && row && ['voiceConfig', 'nuvemSessao', 'assinaturaCache', 'dispositivoId', 'nuvemCursor'].includes(row.key))) await put(s, row);
     for (const v of manter) await put('settings', v);
     if (data.local && typeof data.local === 'object') {
       try { Object.entries(data.local).forEach(([k, v]) => { if (k.startsWith('calm-') && typeof v === 'string') localStorage.setItem(k, v); }); } catch (e) { /* segue */ }
     }
   }
 
-  return { open, requestPersistence, onChange, profiles, attempts, sessions, settings, exportAll, importAll, validateBackup, isMemoryMode: () => memoryMode };
+  return { open, requestPersistence, onChange, profiles, attempts, sessions, settings, silencioso, novoUid, exportAll, importAll, validateBackup, isMemoryMode: () => memoryMode };
 })();
 
 ;
@@ -564,6 +578,9 @@ const Esquema = (() => {
     unlockAll: { categoria: 'preferência', finalidade: 'Libera todos os prêmios da loja.', retencao: 'Até ser desligado.', sincronizar: 'aparelho' },
     assinaturaCache: { categoria: 'conta', finalidade: 'Última confirmação da assinatura (vale 7 dias sem internet). Fica fora do backup.', retencao: 'Até sair da conta.', sincronizar: 'nunca' },
     nuvemSessao: { categoria: 'credencial', finalidade: 'Sessão da conta na nuvem neste aparelho (tokens de acesso). Fica fora do backup.', retencao: 'Até sair da conta ou a sessão expirar.', sincronizar: 'nunca' },
+    dispositivoId: { categoria: 'técnico', finalidade: 'Identificador aleatório deste aparelho, para saber de onde veio cada registro na nuvem. Fica fora do backup.', retencao: 'Enquanto o jogo estiver instalado.', sincronizar: 'nunca' },
+    nuvemCursor: { categoria: 'técnico', finalidade: 'Até onde este aparelho já recebeu respostas e rodadas da nuvem. Fica fora do backup.', retencao: 'Até sair da conta.', sincronizar: 'nunca' },
+    nuvemIgnorar: { categoria: 'preferência', finalidade: 'Crianças da nuvem que foram apagadas só deste aparelho e não devem voltar sozinhas.', retencao: 'Até serem baixadas de novo.', sincronizar: 'nunca' },
     voiceConfig: { categoria: 'credencial', finalidade: 'Serviço de voz escolhido e chaves de API digitadas pelo usuário.', retencao: 'Até ser apagado.', sincronizar: 'nunca' }
   };
 
@@ -575,6 +592,7 @@ const Esquema = (() => {
     'agendaDone': { categoria: 'rotina', finalidade: 'Itens da agenda concluídos por dia.', retencao: 'Enquanto o perfil existir.', sincronizar: 'nuvem' },
     'diary': { categoria: 'emocional', finalidade: 'Diário de emoções (até 400 registros).', retencao: 'Enquanto o perfil existir.', sincronizar: 'nuvem' },
     'hints': { categoria: 'desenvolvimento', finalidade: 'Dicas já mostradas, para graduar a ajuda.', retencao: 'Enquanto o perfil existir.', sincronizar: 'nuvem' },
+    'nuvemBase': { categoria: 'técnico', finalidade: 'Cópia do perfil como estava na última sincronização, para juntar as mudanças de dois aparelhos.', retencao: 'Enquanto o perfil estiver ligado à nuvem.', sincronizar: 'nunca' },
     'pro': { categoria: 'profissional', finalidade: 'Dados do atendimento informados pelo profissional.', retencao: 'Enquanto o perfil existir.', sincronizar: 'nuvem', dono: 'profissional', tabela: 'anotacoes_profissionais' },
     'pro-sessoes': { categoria: 'profissional', finalidade: 'Registros de sessão e observações do profissional.', retencao: 'Enquanto o perfil existir.', sincronizar: 'nuvem', dono: 'profissional', tabela: 'anotacoes_profissionais' },
     'realm': { categoria: 'rotina', finalidade: 'Missões para casa e escola (até 500 registros).', retencao: 'Enquanto o perfil existir.', sincronizar: 'nuvem' },
@@ -601,6 +619,14 @@ const Esquema = (() => {
     await DB.profiles.remove(pid);
     await limparChaves(pid);
   }
+  /** Exclusão completa, igual à da Área dos responsáveis: histórias, teste de uso, atendimento e chaves. */
+  async function excluirPerfilCompleto(pid) {
+    await DB.profiles.remove(pid);
+    if (typeof MyStories !== 'undefined') await MyStories.removeProfile(pid);
+    if (typeof UseTest !== 'undefined') await UseTest.clear(pid);
+    if (typeof Pro !== 'undefined') await Pro.removeProfile(pid);
+    await limparChaves(pid);
+  }
   /** Apaga as chaves extras do perfil (settings e localStorage). Chamar por último na exclusão. */
   async function limparChaves(pid) {
     for (const k of chavesDoPerfil(pid)) { try { await DB.settings.del(k); } catch (e) { /* segue */ } }
@@ -614,7 +640,7 @@ const Esquema = (() => {
     return i > 0 ? POR_PERFIL[key.slice(0, i)] || null : null;
   }
 
-  return { STORES, GLOBAIS, POR_PERFIL, LOCAL_POR_PERFIL, BANCOS, chavesDoPerfil, excluirPerfil, limparChaves, registro };
+  return { STORES, GLOBAIS, POR_PERFIL, LOCAL_POR_PERFIL, BANCOS, chavesDoPerfil, excluirPerfil, excluirPerfilCompleto, limparChaves, registro };
 })();
 
 ;
@@ -864,6 +890,102 @@ const Nuvem = (() => {
 })();
 
 ;
+/* ===== js/plataforma/mesclar.js ===== */
+/* =========================================================
+   mesclar.js — JUNTAR DUAS VERSÕES DO MESMO DADO (Etapa 7)
+   Regra aprovada em 19/12/2026 ("juntar por item"):
+   • base = como o dado estava na última sincronização;
+   • o que só um lado mudou, vale a mudança desse lado;
+   • contadores que só crescem (estrelas, XP, estrelas gastas)
+     somam o que cada lado ganhou desde a base;
+   • listas (medalhas, roupas, diário, histórias feitas…)
+     juntam os itens dos dois lados; um item apagado num lado
+     sai das duas;
+   • nome, idade e configurações mudados nos dois lados:
+     vale a mudança mais recente.
+   Funções puras: não leem nem gravam nada.
+   ========================================================= */
+'use strict';
+
+const Mesclar = (() => {
+  const CONTADORES = new Set(['stars', 'xp', 'starsSpent']);
+
+  const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const objeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const chaveItem = x => (objeto(x) && (x.id != null || x.key != null)) ? 'id:' + String(x.id != null ? x.id : x.key) : 'v:' + JSON.stringify(x);
+
+  function listas(base, local, remoto) {
+    const b = new Set((Array.isArray(base) ? base : []).map(chaveItem));
+    const naLocal = new Map(local.map(x => [chaveItem(x), x]));
+    const noRemoto = new Map(remoto.map(x => [chaveItem(x), x]));
+    const fora = new Set([...b].filter(k => !naLocal.has(k) || !noRemoto.has(k)));   // apagado num dos lados
+    const saida = [], vistos = new Set();
+    for (const x of local) {
+      const k = chaveItem(x); if (vistos.has(k) || fora.has(k)) continue; vistos.add(k);
+      // mesmo item (mesmo id) mudado nos dois lados: junta o conteúdo
+      saida.push(noRemoto.has(k) && !igual(x, noRemoto.get(k)) && objeto(x)
+        ? tres(baseDoItem(base, k), x, noRemoto.get(k)) : x);
+    }
+    for (const x of remoto) {
+      const k = chaveItem(x); if (vistos.has(k) || fora.has(k)) continue; vistos.add(k); saida.push(x);
+    }
+    return saida;
+  }
+  function baseDoItem(base, k) { return (Array.isArray(base) ? base : []).find(x => chaveItem(x) === k); }
+
+  /**
+   * Junta local e remoto a partir da base.
+   * localMaisNovo: em conflito de valor simples, quem ganha (true = local).
+   */
+  function tres(base, local, remoto, localMaisNovo = true, nome = '') {
+    if (igual(local, remoto)) return local;
+    if (local === undefined) return igual(remoto, base) ? undefined : remoto;
+    if (remoto === undefined) return igual(local, base) ? undefined : local;
+    if (igual(local, base)) return remoto;
+    if (igual(remoto, base)) return local;
+    if (CONTADORES.has(nome) && typeof local === 'number' && typeof remoto === 'number') {
+      const b = typeof base === 'number' ? base : 0;
+      return Math.max(0, local + remoto - b);
+    }
+    if (Array.isArray(local) && Array.isArray(remoto)) return listas(base, local, remoto);
+    if (objeto(local) && objeto(remoto)) {
+      const b = objeto(base) ? base : {}, saida = {};
+      for (const k of new Set([...Object.keys(local), ...Object.keys(remoto)])) {
+        const v = tres(b[k], local[k], remoto[k], localMaisNovo, k);
+        if (v !== undefined) saida[k] = v;
+      }
+      return saida;
+    }
+    return localMaisNovo ? local : remoto;
+  }
+
+  /** Cópia sem fotos e áudios embutidos (data: e base64), que nunca vão para a nuvem. */
+  function semMidia(v) {
+    if (typeof v === 'string') return /^data:|;base64,/.test(v) ? null : v;
+    if (Array.isArray(v)) return v.map(semMidia);
+    if (objeto(v)) { const o = {}; for (const [k, x] of Object.entries(v)) o[k] = semMidia(x); return o; }
+    return v;
+  }
+
+  /** Devolve as fotos do aparelho que a versão da nuvem não tem (ficam só aqui). */
+  function devolverMidia(juntado, local) {
+    if (typeof local === 'string' && /^data:|;base64,/.test(local) && (juntado === null || juntado === undefined)) return local;
+    if (Array.isArray(juntado) && Array.isArray(local)) {
+      const porChave = new Map(local.map(x => [chaveItem(semMidia(x)), x]));
+      return juntado.map(x => porChave.has(chaveItem(x)) ? devolverMidia(x, porChave.get(chaveItem(x))) : x);
+    }
+    if (objeto(juntado) && objeto(local)) {
+      const o = Object.assign({}, juntado);
+      for (const [k, x] of Object.entries(local)) if (k in o || (typeof x === 'string' && /^data:|;base64,/.test(x))) o[k] = devolverMidia(o[k], x);
+      return o;
+    }
+    return juntado;
+  }
+
+  return { tres, semMidia, devolverMidia, igual };
+})();
+
+;
 /* ===== js/plataforma/perfis-nuvem.js ===== */
 /* =========================================================
    perfis-nuvem.js — PERFIS DAS CRIANÇAS NA NUVEM E PERMISSÕES
@@ -961,18 +1083,18 @@ const PerfisNuvem = (() => {
     if (tamanho > LIMITE) throw new Nuvem.ErroNuvem('Este perfil ficou grande demais para enviar.', 'grande', 0);
     const agora = new Date().toISOString();
     if (sit === 'nuvem') {
-      const r = await Nuvem.rest('criancas?id=eq.' + p.nuvem.id + '&select=id', { method: 'PATCH', body: { dados, alterado_no_aparelho_em: agora }, headers: { Prefer: 'return=representation' } });
-      if (!r || !r.length) {
-        // a cópia não existe mais (foi apagada na nuvem) ou a conta perdeu a permissão
-        throw new Nuvem.ErroNuvem('A cópia na nuvem não foi encontrada ou você não tem permissão para alterá-la.', 'nao_encontrada', 404);
-      }
-    } else {
-      const id = uuid();
-      await Nuvem.rest('criancas', { method: 'POST', body: { id, dados, alterado_no_aparelho_em: agora }, headers: { Prefer: 'return=minimal' } });
-      p.nuvem = { id, conta: u.id };
+      // já está na nuvem: a sincronização junta as mudanças dos dois lados (nunca sobrescreve)
+      if (typeof Sinc !== 'undefined') await Sinc.agora();
+      return (await DB.profiles.get(pid)) || p;
     }
-    p.nuvem.enviadoEm = Date.now();
-    await DB.profiles.save(p);
+    const id = uuid();
+    await Nuvem.rest('criancas', { method: 'POST', body: { id, dados, alterado_no_aparelho_em: agora }, headers: { Prefer: 'return=minimal' } });
+    p.nuvem = { id, conta: u.id, enviadoEm: Date.now() };
+    await DB.silencioso.put('profiles', p);
+    // ponto de partida da junção: o que acabou de ir para a nuvem
+    await DB.silencioso.put('settings', { key: 'nuvemBase:' + p.id, value: { perfil: dados, chaves: {} } });
+    // a partir daqui é automático: chaves extras, respostas e rodadas vão na sincronização
+    if (typeof Sinc !== 'undefined') Sinc.agendar(300);
     return p;
   }
 
@@ -1007,6 +1129,295 @@ const PerfisNuvem = (() => {
   }
 
   return { uuid, preparar, situacao, temAutorizacao, enviar, listar, acessos, apagarDaNuvem };
+})();
+
+;
+/* ===== js/plataforma/sincronizacao.js ===== */
+/* =========================================================
+   sincronizacao.js — SINCRONIZAÇÃO AUTOMÁTICA (Etapa 7)
+   Regras aprovadas em 19/12/2026:
+   • automática: ao abrir o jogo, depois de cada mudança
+     (fim de rodada, perfil, diário…) e quando a internet volta;
+     sem internet, nada se perde: vai na próxima vez;
+   • junta por item (ver mesclar.js);
+   • quem só pode ver o progresso não envia rodadas; o banco
+     confere de novo cada permissão (RLS);
+   • o primeiro envio de cada criança continua sendo um toque
+     em "Enviar" (escolha do responsável e limite do plano);
+   • fotos e gravações nunca saem do aparelho;
+   • nada local é apagado porque a conta se conectou. Um perfil
+     só some do aparelho quando o dono do cadastro o apaga
+     "em todos os aparelhos".
+   ========================================================= */
+'use strict';
+
+const Sinc = (() => {
+  // Chaves extras do perfil que vão para a tabela dados_crianca.
+  const CHAVES = ['aac', 'agenda', 'agendaDone', 'diary', 'hints', 'realm', 'vm'];
+  const LOCAIS = ['calm'];                 // ficam no localStorage: 'calm-<id do perfil>'
+  const LOTE = 200;
+  const ESPERA = 4000;                     // junta mudanças seguidas num envio só
+
+  let rodando = null, pedidoDepois = false, timer = null, ligado = false;
+  const estado = { ultima: null, erro: null, enviados: 0, recebidos: 0 };
+  const ouvintes = [];
+
+  const ativa = () => typeof Nuvem !== 'undefined' && Nuvem.ativa();
+  const avisar = () => ouvintes.slice().forEach(fn => { try { fn(Object.assign({}, estado)); } catch (e) { /* segue */ } });
+
+  async function dispositivo() {
+    let id = await DB.settings.get('dispositivoId');
+    if (!id) { id = DB.novoUid(); await DB.silencioso.put('settings', { key: 'dispositivoId', value: id }); }
+    return id;
+  }
+  const lerBase = async pid => (await DB.settings.get('nuvemBase:' + pid)) || { perfil: undefined, chaves: {} };
+  const gravarBase = (pid, b) => DB.silencioso.put('settings', { key: 'nuvemBase:' + pid, value: b });
+
+  function lerLocal(nome, pid) { try { const v = localStorage.getItem(nome + '-' + pid); return v == null ? undefined : JSON.parse(v); } catch (e) { return undefined; } }
+  function gravarLocal(nome, pid, v) { try { if (v === undefined) localStorage.removeItem(nome + '-' + pid); else localStorage.setItem(nome + '-' + pid, JSON.stringify(v)); } catch (e) { /* segue */ } }
+
+  const dadosDoPerfil = p => { const c = Object.assign({}, p); delete c.id; delete c.nuvem; return c; };
+  const inList = ids => 'in.(' + ids.join(',') + ')';
+
+  /* ---------- Perfis e chaves extras ---------- */
+  async function juntarPerfil(p, remoto, perm, base, ctx) {
+    const localLimpo = Mesclar.semMidia(dadosDoPerfil(p));
+    const localMaisNovo = (p.lastActive || 0) >= Date.parse(remoto.alterado_no_aparelho_em || remoto.atualizado_em || 0);
+    const juntado = Mesclar.tres(base.perfil, localLimpo, remoto.dados || {}, localMaisNovo);
+    let gravadoNaNuvem = remoto.dados || {};
+    if (!Mesclar.igual(juntado, remoto.dados || {}) && perm.editar && ctx.podeEnviarPara(perm)) {
+      const r = await Nuvem.rest('criancas?id=eq.' + remoto.id + '&versao=eq.' + remoto.versao + '&select=id,versao',
+        { method: 'PATCH', body: { dados: juntado, alterado_no_aparelho_em: new Date(p.lastActive || Date.now()).toISOString() }, headers: { Prefer: 'return=representation' } });
+      if (r && r.length) { gravadoNaNuvem = juntado; estado.enviados++; }
+      else ctx.repetir = true;            // outro aparelho gravou antes: junta de novo na próxima rodada
+    }
+    if (!Mesclar.igual(juntado, localLimpo)) {
+      const novo = Object.assign(Mesclar.devolverMidia(juntado, dadosDoPerfil(p)), { id: p.id, nuvem: p.nuvem });
+      await DB.silencioso.put('profiles', novo);
+      ctx.mudouPerfil.add(p.id); estado.recebidos++;
+    }
+    base.perfil = gravadoNaNuvem;
+  }
+
+  async function juntarChaves(p, cid, remotos, perm, base, ctx) {
+    const podeGravar = (perm.editar || perm.registrar) && ctx.podeEnviarPara(perm);
+    for (const nome of CHAVES.concat(LOCAIS)) {
+      const ehLocal = LOCAIS.includes(nome);
+      const original = ehLocal ? lerLocal(nome, p.id) : await DB.settings.get(nome + ':' + p.id, undefined);
+      const local = original === null ? undefined : Mesclar.semMidia(original);
+      const r = remotos.find(x => x.chave === nome);
+      const remoto = r ? r.valor : undefined;
+      const b = base.chaves[nome];
+      const juntado = Mesclar.tres(b, local, remoto);
+      let naNuvem = remoto;
+      if (juntado !== undefined && !Mesclar.igual(juntado, remoto) && podeGravar) {
+        const resp = r
+          ? await Nuvem.rest('dados_crianca?crianca_id=eq.' + cid + '&chave=eq.' + nome + '&versao=eq.' + r.versao + '&select=chave',
+              { method: 'PATCH', body: { valor: juntado, dispositivo_id: ctx.disp, alterado_no_aparelho_em: new Date().toISOString() }, headers: { Prefer: 'return=representation' } })
+          : await Nuvem.rest('dados_crianca?on_conflict=crianca_id,chave&select=chave',
+              { method: 'POST', body: { crianca_id: cid, chave: nome, valor: juntado, dispositivo_id: ctx.disp, alterado_no_aparelho_em: new Date().toISOString() }, headers: { Prefer: 'return=representation,resolution=ignore-duplicates' } });
+        if (resp && resp.length) { naNuvem = juntado; estado.enviados++; } else ctx.repetir = true;
+      }
+      if (!Mesclar.igual(juntado, local)) {
+        const valor = Mesclar.devolverMidia(juntado, original);
+        if (ehLocal) gravarLocal(nome, p.id, valor);
+        else if (valor === undefined) await DB.silencioso.del('settings', nome + ':' + p.id);
+        else await DB.silencioso.put('settings', { key: nome + ':' + p.id, value: valor });
+        ctx.mudouPerfil.add(p.id); estado.recebidos++;
+      }
+      if (naNuvem === undefined) delete base.chaves[nome]; else base.chaves[nome] = naNuvem;
+    }
+  }
+
+  /* ---------- Respostas e rodadas ---------- */
+  function paraNuvem(reg, cid, disp, tipo) {
+    const dados = Mesclar.semMidia(Object.assign({}, reg)); delete dados.id; delete dados.profileId; delete dados.uid; delete dados.nuvemEm;
+    const quando = new Date(reg.ts || reg.start || reg.startedAt || reg.date || Date.now()).toISOString();
+    return tipo === 'tentativas'
+      ? { id: reg.uid, crianca_id: cid, ocorreu_em: quando, dados, dispositivo_id: disp }
+      : { id: reg.uid, crianca_id: cid, iniciada_em: quando, dados, dispositivo_id: disp };
+  }
+
+  async function enviarRegistros(store, tabela, p, cid, ctx) {
+    const todos = await (store === 'attempts' ? DB.attempts : DB.sessions).byProfile(p.id);
+    const faltam = todos.filter(x => !x.nuvemEm);
+    for (const x of faltam) if (!x.uid) x.uid = DB.novoUid();
+    for (let i = 0; i < faltam.length; i += LOTE) {
+      const lote = faltam.slice(i, i + LOTE);
+      await Nuvem.rest(tabela, { method: 'POST', body: lote.map(x => paraNuvem(x, cid, ctx.disp, tabela)), headers: { Prefer: 'return=minimal,resolution=ignore-duplicates' } });
+      const agora = Date.now();
+      for (const x of lote) { x.nuvemEm = agora; await DB.silencioso.put(store, x); }
+      estado.enviados += lote.length;
+    }
+  }
+
+  async function receberRegistros(store, tabela, p, cid, ctx) {
+    const cursor = ctx.cursor[cid] || {};
+    const campo = tabela === 'tentativas' ? 'recebido_em' : 'atualizado_em';
+    const desde = cursor[tabela];
+    const conhecidos = new Set((await (store === 'attempts' ? DB.attempts : DB.sessions).byProfile(p.id)).map(x => x.uid).filter(Boolean));
+    let ultimo = desde;
+    for (let volta = 0; volta < 50; volta++) {
+      const filtro = 'crianca_id=eq.' + cid + (ultimo ? '&' + campo + '=gte.' + encodeURIComponent(ultimo) : '');
+      const linhas = (await Nuvem.rest(tabela + '?select=id,dados,' + campo + '&' + filtro + '&excluido_em=is.null&order=' + campo + '&limit=1000')) || [];
+      let novos = 0;
+      for (const l of linhas) {
+        if (conhecidos.has(l.id)) continue;
+        conhecidos.add(l.id);
+        const reg = Object.assign({}, l.dados, { profileId: p.id, uid: l.id, nuvemEm: Date.now() });
+        delete reg.id;
+        await DB.silencioso.add(store, reg);
+        novos++; estado.recebidos++;
+      }
+      if (novos) ctx.mudouPerfil.add(p.id);
+      if (linhas.length) ultimo = linhas[linhas.length - 1][campo];
+      if (linhas.length < 1000 || !novos) break;
+    }
+    if (ultimo) { ctx.cursor[cid] = Object.assign({}, cursor, { [tabela]: ultimo }); }
+  }
+
+  /* ---------- Crianças novas, apagadas ou sem acesso ---------- */
+  async function baixarNova(remoto, u, ctx) {
+    const p = Object.assign({}, remoto.dados || {}, { nuvem: { id: remoto.id, conta: u.id, enviadoEm: Date.now() } });
+    delete p.id;
+    if (!p.name) p.name = 'Sem nome';
+    delete ctx.cursor[remoto.id];          // recebe todo o histórico desde o começo
+    const pid = await DB.silencioso.add('profiles', p);
+    p.id = pid;
+    await gravarBase(pid, { perfil: remoto.dados || {}, chaves: {} });
+    ctx.novas.push(p.name);
+    return p;
+  }
+
+  async function tratarSumidas(sumidas, ctx) {
+    if (!sumidas.length) return;
+    const apagadas = new Set(((await Nuvem.rpc('criancas_apagadas', { p_ids: sumidas.map(p => p.nuvem.id) })) || []).map(x => typeof x === 'string' ? x : x.criancas_apagadas));
+    for (const p of sumidas) {
+      if (apagadas.has(p.nuvem.id)) {
+        // o dono apagou "em todos os aparelhos": sai daqui também
+        await Esquema.excluirPerfilCompleto(p.id);
+        ctx.apagadas.push(p.name);
+      } else {
+        // perdeu o acesso: o perfil continua neste aparelho, desligado da nuvem
+        delete p.nuvem; await DB.silencioso.put('profiles', p);
+        await DB.silencioso.del('settings', 'nuvemBase:' + p.id);
+        ctx.semAcesso.push(p.name);
+      }
+      ctx.mudouPerfil.add(p.id);
+    }
+  }
+
+  /* ---------- Uma rodada completa ---------- */
+  async function rodada() {
+    const u = await Nuvem.usuario(); if (!u) return;
+    const ctx = { disp: await dispositivo(), mudouPerfil: new Set(), novas: [], apagadas: [], semAcesso: [], repetir: false,
+      cursor: (await DB.settings.get('nuvemCursor')) || {}, podeEnviarPara: () => false };
+    const [consent, criancas, vinculos] = await Promise.all([
+      Nuvem.consentimentos(),
+      Nuvem.rest('criancas?select=id,dados,versao,alterado_no_aparelho_em,atualizado_em&excluido_em=is.null'),
+      Nuvem.rest('vinculos?select=crianca_id,papel,principal,pode_ver_progresso,pode_registrar,pode_editar&usuario_id=eq.' + u.id)
+    ]);
+    // Quem tem o cadastro precisa ter autorizado "dados das crianças na nuvem".
+    // Convidados enviam com a autorização de quem tem o cadastro (e só o que o convite permite).
+    const autorizou = (consent || []).some(c => c.tipo === 'dados_de_criancas_na_nuvem');
+    ctx.podeEnviarPara = pr => autorizou || !pr.excluir;
+    const podeEnviar = ctx.podeEnviarPara;
+    const perm = {}; (vinculos || []).forEach(v => { perm[v.crianca_id] = Permissoes.de(v); });
+    const remotas = (criancas || []).filter(c => perm[c.id]);
+    const ignorar = new Set((await DB.settings.get('nuvemIgnorar')) || []);
+    const locais = (await DB.profiles.all()).filter(p => p.nuvem && p.nuvem.id && p.nuvem.conta === u.id);
+    const porId = new Map(locais.map(p => [p.nuvem.id, p]));
+
+    // crianças da conta que ainda não estão neste aparelho
+    for (const r of remotas) if (!porId.has(r.id) && !ignorar.has(r.id)) porId.set(r.id, await baixarNova(r, u, ctx));
+    // ligadas aqui mas fora da lista da nuvem
+    await tratarSumidas(locais.filter(p => !remotas.some(r => r.id === p.nuvem.id)), ctx);
+
+    const extras = remotas.length ? ((await Nuvem.rest('dados_crianca?select=crianca_id,chave,valor,versao&crianca_id=' + inList(remotas.map(r => r.id)))) || []) : [];
+    for (const r of remotas) {
+      const p = porId.get(r.id); if (!p) continue;
+      const pr = perm[r.id];
+      const base = await lerBase(p.id);
+      await juntarPerfil(p, r, pr, base, ctx);
+      await juntarChaves(p, r.id, extras.filter(x => x.crianca_id === r.id), pr, base, ctx);
+      await gravarBase(p.id, base);
+      if (pr.registrar && podeEnviar(pr)) { await enviarRegistros('attempts', 'tentativas', p, r.id, ctx); await enviarRegistros('sessions', 'sessoes', p, r.id, ctx); }
+      if (pr.verProgresso) { await receberRegistros('attempts', 'tentativas', p, r.id, ctx); await receberRegistros('sessions', 'sessoes', p, r.id, ctx); }
+    }
+    await DB.silencioso.put('settings', { key: 'nuvemCursor', value: ctx.cursor });
+    return ctx;
+  }
+
+  async function agora() {
+    if (!ativa() || !navigator.onLine) return null;
+    if (rodando) { pedidoDepois = true; return rodando; }
+    rodando = (async () => {
+      let ctx = null;
+      try {
+        ctx = await rodada();
+        estado.ultima = Date.now(); estado.erro = null;
+      } catch (e) {
+        estado.erro = (e && e.message) || 'Falha ao sincronizar.';
+        if (e && (e.codigo === 'sessao' || e.status === 401)) { /* sem sessão: espera o login */ }
+        else console.warn('sincronização', e);
+      } finally { rodando = null; }
+      if (ctx) await depois(ctx);
+      avisar();
+      if (pedidoDepois || (ctx && ctx.repetir)) { pedidoDepois = false; agendar(1500); }
+      return ctx;
+    })();
+    return rodando;
+  }
+
+  async function depois(ctx) {
+    if (ctx.mudouPerfil.size && typeof App !== 'undefined' && App.profile && ctx.mudouPerfil.has(App.profile.id)) {
+      const p = await DB.profiles.get(App.profile.id);
+      if (p) { try { await App.setProfile(p); } catch (e) { /* segue */ } }
+      else if (App.clearProfile) App.clearProfile();
+    }
+    if (typeof U === 'undefined') return;
+    if (ctx.novas.length) U.toast(`Chegou da nuvem: ${ctx.novas.join(', ')}.`, 'ok', 5000);
+    if (ctx.apagadas.length) U.toast(`Apagado em todos os aparelhos pelo responsável: ${ctx.apagadas.join(', ')}.`, 'info', 6000);
+    if (ctx.semAcesso.length) U.toast(`Você não tem mais acesso na nuvem a: ${ctx.semAcesso.join(', ')}. A cópia deste aparelho foi mantida.`, 'info', 7000);
+  }
+
+  function agendar(ms = ESPERA) { clearTimeout(timer); timer = setTimeout(() => { agora(); }, ms); }
+
+  /** Liga a sincronização automática (chamado uma vez no início do jogo). */
+  function ligar() {
+    if (ligado || !ativa()) return;
+    ligado = true;
+    DB.onChange(ev => {
+      if (ev.store === 'attempts' || ev.store === 'sessions' || ev.store === 'profiles') return agendar();
+      if (ev.store === 'settings' && typeof ev.key === 'string' && CHAVES.includes(ev.key.split(':')[0])) agendar();
+    });
+    window.addEventListener('online', () => agendar(500));
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') agendar(1000); });
+    setInterval(() => { if (document.visibilityState === 'visible') agora(); }, 5 * 60 * 1000);
+    agendar(1500);
+  }
+
+  /** Apagar um perfil ligado à nuvem: só neste aparelho, ou em todos (dono do cadastro). */
+  async function apagarPerfil(p, emTodos) {
+    if (p.nuvem && p.nuvem.id) {
+      if (emTodos) {
+        await Nuvem.rpc('apagar_crianca_em_todos', { p_crianca: p.nuvem.id });
+      } else {
+        const lista = (await DB.settings.get('nuvemIgnorar')) || [];
+        if (!lista.includes(p.nuvem.id)) { lista.push(p.nuvem.id); await DB.silencioso.put('settings', { key: 'nuvemIgnorar', value: lista }); }
+      }
+    }
+    await Esquema.excluirPerfilCompleto(p.id);
+  }
+
+  /** Traz de volta para este aparelho uma criança apagada só daqui. */
+  async function baixarDeNovo(criancaId) {
+    const lista = ((await DB.settings.get('nuvemIgnorar')) || []).filter(x => x !== criancaId);
+    await DB.silencioso.put('settings', { key: 'nuvemIgnorar', value: lista });
+    return agora();
+  }
+
+  return { ligar, agora, agendar, apagarPerfil, baixarDeNovo, estado: () => Object.assign({}, estado), ouvir: fn => { ouvintes.push(fn); }, CHAVES };
 })();
 
 ;
@@ -1508,6 +1919,7 @@ const ContaTela = (() => {
       try {
         if (modo === 'entrar') {
           await ocupado(btn, () => Nuvem.entrar(email, U.$('#c-senha', f).value));
+          if (typeof Sinc !== 'undefined') Sinc.agendar(800);
           avisoEmail = ''; U.toast('Você entrou na sua conta.', 'ok'); redraw();
         } else if (modo === 'criar') {
           const papel = (U.$('input[name=c-papel]:checked', f) || {}).value;
@@ -1609,6 +2021,13 @@ const ContaTela = (() => {
   /* ---------- Crianças na nuvem ---------- */
   const fmt = ts => ts ? new Date(ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
 
+  function textoSinc() {
+    const est = typeof Sinc !== 'undefined' ? Sinc.estado() : {};
+    if (!navigator.onLine) return 'Sem internet: as mudanças ficam guardadas e vão quando a conexão voltar.';
+    if (est.erro) return 'Última tentativa de sincronizar falhou. O jogo tenta de novo sozinho.';
+    if (est.ultima) return 'Sincronização automática · última às ' + new Date(est.ultima).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '.';
+    return 'Sincronização automática ligada.';
+  }
   async function secaoCriancas(box, u, redraw, autorizado) {
     box.innerHTML = '<div class="card" style="margin-top:16px"><p>Carregando as crianças…</p></div>';
     let locais = [], nuvem = [], falha = null;
@@ -1636,8 +2055,8 @@ const ContaTela = (() => {
         estado = '<span class="pill">Cópia na nuvem não encontrada</span>';
         botoes = `<button class="btn small secondary" data-env="${p.id}">Enviar de novo</button>`;
       } else {
-        estado = `<span class="pill ok">Na nuvem</span> <span class="small muted">enviado em ${e(fmt(p.nuvem.enviadoEm))}</span>`;
-        botoes = `${perm.editar ? `<button class="btn small secondary" data-env="${p.id}">Atualizar cópia</button>` : ''}<button class="btn small secondary" data-ac="${e(c.id)}" data-nome="${e(p.name)}">${perm.administrar ? 'Acessos e convites' : 'Quem tem acesso'}</button>${perm.excluir ? `<button class="btn small danger" data-apg="${p.id}">Apagar da nuvem</button>` : ''}`;
+        estado = `<span class="pill ok">Na nuvem</span> <span class="small muted">${perm.editar || perm.registrar ? 'sincroniza sozinho' : 'só recebe (você não pode alterar)'}</span>`;
+        botoes = `<button class="btn small secondary" data-ac="${e(c.id)}" data-nome="${e(p.name)}">${perm.administrar ? 'Acessos e convites' : 'Quem tem acesso'}</button>${perm.excluir ? `<button class="btn small danger" data-apg="${p.id}">Apagar da nuvem</button>` : ''}`;
       }
       return `<li style="padding:10px 0;border-bottom:1px solid var(--border)"><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><b>${e(p.name)}</b> ${estado}</div>
         <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px">${botoes}</div></li>`;
@@ -1646,13 +2065,14 @@ const ContaTela = (() => {
     const soNuvem = nuvem.filter(c => !ligados.has(c.id));
     const htmlNuvem = soNuvem.map(c => `<li style="padding:10px 0;border-bottom:1px solid var(--border)"><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><b>${e(c.nome)}</b> <span class="pill info">Na nuvem, não neste aparelho</span></div>
         <p class="small muted" style="margin:4px 0">${e(Permissoes.descrever(c.vinculo || {}).join(' · '))}</p>
-        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small secondary" data-ac="${e(c.id)}" data-nome="${e(c.nome)}">${Permissoes.de(c.vinculo).administrar ? 'Acessos e convites' : 'Quem tem acesso'}</button></div></li>`).join('');
+        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small" data-baixar="${e(c.id)}">Baixar neste aparelho</button><button class="btn small secondary" data-ac="${e(c.id)}" data-nome="${e(c.nome)}">${Permissoes.de(c.vinculo).administrar ? 'Acessos e convites' : 'Quem tem acesso'}</button></div></li>`).join('');
 
     box.innerHTML = `<div class="card" style="margin-top:16px"><h3>Crianças na nuvem <span class="pill info">em teste</span></h3>
       <p class="small muted">Use só perfis fictícios neste ambiente. Fotos e gravações nunca são enviadas.</p>
+      <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0"><span class="small" id="c-sinc-estado">${e(textoSinc())}</span><button class="btn small secondary" id="c-sinc">Sincronizar agora</button></div>
       ${autorizado ? '' : '<p class="note">Para enviar um perfil, autorize antes “Dados das crianças na nuvem” no quadro Aceites.</p>'}
       ${locais.length ? `<h4 style="margin:12px 0 0">Neste aparelho</h4><ul class="list-clean">${htmlLocais}</ul>` : '<p class="small">Nenhum perfil neste aparelho.</p>'}
-      ${soNuvem.length ? `<h4 style="margin:16px 0 0">Só na nuvem</h4><p class="small muted">Trazer para este aparelho chega numa próxima etapa.</p><ul class="list-clean">${htmlNuvem}</ul>` : ''}</div>`;
+      ${soNuvem.length ? `<h4 style="margin:16px 0 0">Só na nuvem</h4><p class="small muted">Foram apagadas só deste aparelho. Toque em “Baixar” para trazer de volta.</p><ul class="list-clean">${htmlNuvem}</ul>` : ''}</div>`;
 
     U.$$('[data-env]', box).forEach(b => b.onclick = async () => {
       const pid = +b.dataset.env;
@@ -1667,6 +2087,16 @@ const ContaTela = (() => {
       }
     });
     U.$$('[data-ac]', box).forEach(b => b.onclick = () => ConvitesTela.gerenciar(b.dataset.ac, b.dataset.nome, redraw));
+    U.$$('[data-baixar]', box).forEach(b => b.onclick = async () => {
+      try { await ocupado(b, () => Sinc.baixarDeNovo(b.dataset.baixar)); U.toast('Criança trazida para este aparelho.', 'ok'); redraw(); } catch (err) { erro(err); }
+    });
+    const bs = U.$('#c-sinc', box);
+    if (bs) bs.onclick = async () => {
+      if (!navigator.onLine) return U.toast('Sem internet agora. A sincronização acontece sozinha quando a conexão voltar.', 'info', 5000);
+      await ocupado(bs, () => Sinc.agora());
+      const est = Sinc.estado();
+      if (est.erro) U.toast('Não foi possível sincronizar agora: ' + est.erro, 'err', 6000); else { U.toast('Tudo sincronizado.', 'ok'); redraw(); }
+    };
     U.$$('[data-apg]', box).forEach(b => b.onclick = async () => {
       const ok = await U.confirm('Apagar da nuvem', 'A cópia na nuvem e todos os acessos de outras pessoas a esta criança serão apagados. O perfil e o progresso neste aparelho continuam aqui.', 'Apagar da nuvem', 'danger');
       if (!ok) return;
@@ -9482,20 +9912,29 @@ const Parent = (() => {
     U.$('#pin', body).onclick = async () => { await createPin(); };
     U.$('#del', body).onclick = async () => {
       const typed = await U.modal({
-        title: 'Excluir perfil', body: `<p>Esta ação não pode ser desfeita. Para confirmar, digite o nome <b>${e(p.name)}</b>:</p>${p.nuvem ? '<p class="small">Este perfil também tem uma cópia na nuvem, que <b>não</b> é apagada aqui. Para apagá-la, use a aba ☁️ Conta antes.</p>' : ''}<div class="field"><input id="cname" aria-label="Nome"></div>`,
+        title: 'Excluir perfil', body: `<p>Esta ação não pode ser desfeita. Para confirmar, digite o nome <b>${e(p.name)}</b>:</p>${p.nuvem ? '<p class="small">Este perfil está ligado à nuvem. Depois de confirmar o nome, você escolhe se apaga só neste aparelho ou em todos.</p>' : ''}<div class="field"><input id="cname" aria-label="Nome"></div>`,
         buttons: [{ label: 'Cancelar', value: null, cls: 'secondary' }, { label: 'Excluir', cls: 'danger', value: back => U.$('#cname', back).value }]
       });
       if (typed == null) return;
       if (typed.trim() !== p.name) return U.toast('O nome digitado não confere.', 'err');
+      // Ligado à nuvem: pergunta onde apagar (decisão de 19/12/2026).
+      let emTodos = false;
+      if (p.nuvem && p.nuvem.id && typeof Sinc !== 'undefined') {
+        const onde = await U.modal({
+          title: 'Apagar onde?',
+          body: '<p><b>Só neste aparelho:</b> a cópia da nuvem e os outros aparelhos continuam com o perfil.</p><p><b>Em todos os aparelhos e na nuvem:</b> só quem tem o cadastro pode escolher. O perfil some de todos os aparelhos ligados à conta e de quem foi convidado.</p>',
+          buttons: [{ label: 'Cancelar', value: null, cls: 'secondary' }, { label: 'Só neste aparelho', value: 'aqui', cls: 'secondary' }, { label: 'Em todos', value: 'todos', cls: 'danger' }]
+        });
+        if (onde == null) return;
+        emTodos = onde === 'todos';
+      }
       try {
-        await DB.profiles.remove(p.id);
-        if (typeof MyStories !== 'undefined') await MyStories.removeProfile(p.id);
-        if (typeof UseTest !== 'undefined') await UseTest.clear(p.id);
-        if (typeof Pro !== 'undefined') await Pro.removeProfile(p.id);   // dados do atendimento e anotações de sessão   // apaga as histórias e fotos do jogador
-        if (typeof Esquema !== 'undefined') await Esquema.limparChaves(p.id);   // agenda, diário, missões, prancha etc. (nada fica para trás)
+        // apaga o perfil, o histórico, as histórias com fotos, o atendimento e as chaves extras (nada fica para trás)
+        if (typeof Sinc !== 'undefined') await Sinc.apagarPerfil(p, emTodos);
+        else await Esquema.excluirPerfilCompleto(p.id);
         if (App.profile && App.profile.id === p.id) App.profile = null;
-        selectedId = null; U.toast('Perfil excluído.', 'ok'); screen(root);
-      } catch (err) { U.toast('Não foi possível excluir.', 'err'); }
+        selectedId = null; U.toast(emTodos ? 'Perfil apagado em todos os aparelhos e na nuvem.' : 'Perfil excluído deste aparelho.', 'ok'); screen(root);
+      } catch (err) { U.toast(err && err.message && emTodos ? err.message : 'Não foi possível excluir.', 'err', 5000); }
     };
   }
 
@@ -11026,6 +11465,7 @@ const App = {
       AssinaturaTela.aoAbrir();     // volta da página de pagamento
       await Assinatura.carregar();  // última confirmação guardada (vale 7 dias sem internet)
       Assinatura.atualizar().catch(() => { });
+      if (typeof Sinc !== 'undefined') Sinc.ligar();   // sincronização automática (Etapa 7)
     }
     await Voice.loadConfig();
     await Illu.load();

@@ -285,6 +285,28 @@ deve_passar('dono sem assinatura continua vendo a própria criança (nada é blo
 deve_passar('minha_assinatura conta as crianças em que a conta é convidada', U['bia'], "select status || ',' || acesso || ',' || convidado_em from public.minha_assinatura();", 'cortesia,true,1')
 deve_falhar('cliente não lê assinatura de outra pessoa', H, f"select count(*) / (select count(*) from public.assinaturas where usuario_id = '{G}') from public.assinaturas;", 'division by zero')
 
+# ---------- sincronização (migração 4) ----------
+C9, T9 = str(uuid.uuid4()), str(uuid.uuid4())
+SF, SG = str(uuid.uuid4()), str(uuid.uuid4())   # dona do cadastro e profissional convidada
+psql(f"insert into auth.users (id, email, raw_user_meta_data) values ('{SF}', 'fe@teste.local', '{{\"nome\":\"Fê\",\"papel\":\"responsavel\"}}'), ('{SG}', 'gil@teste.local', '{{\"nome\":\"Gil\",\"papel\":\"profissional\"}}');")
+cortesia(SF, 'familia')
+como(SF, "insert into public.consentimentos (tipo, versao_documento) values ('dados_de_criancas_na_nuvem', '2026-12');")
+deve_passar('sinc: Ana cadastra outra criança', SF, f"insert into public.criancas (id, dados) values ('{C9}', '{{\"name\":\"Nina\",\"stars\":0}}');")
+psql(f"insert into public.vinculos (crianca_id, usuario_id, papel, principal, pode_ver_progresso, pode_registrar, pode_editar) values ('{C9}', '{SG}', 'profissional', false, true, true, false);")
+deve_passar('sinc: gravação com a versão lida passa', SF, f"update public.criancas set dados = '{{\"name\":\"Nina\",\"stars\":3}}' where id = '{C9}' and versao = 1 returning versao;", '2')
+deve_passar('sinc: gravação com versão antiga não altera nada (outro aparelho gravou antes)', SF, f"update public.criancas set dados = '{{\"name\":\"X\"}}' where id = '{C9}' and versao = 1 returning versao;", '')
+deve_passar('… o dado continua o do aparelho que gravou primeiro', SG, f"select dados->>'stars' from public.criancas where id = '{C9}';", '3')
+deve_passar('sinc: resposta reenviada não duplica', SG, f"insert into public.tentativas (id, crianca_id, ocorreu_em, dados) values ('{T9}', '{C9}', now(), '{{}}') on conflict (id) do nothing; insert into public.tentativas (id, crianca_id, ocorreu_em, dados) values ('{T9}', '{C9}', now(), '{{}}') on conflict (id) do nothing; select count(*) from public.tentativas where id = '{T9}';", '1')
+deve_passar('sinc: convidado com "registrar" grava o diário', SG, f"insert into public.dados_crianca (crianca_id, chave, valor) values ('{C9}', 'diary', '[{{\"id\":1}}]') returning versao;", '1')
+deve_passar('sinc: diário com versão lida atualiza', SF, f"update public.dados_crianca set valor = '[{{\"id\":1}},{{\"id\":2}}]' where crianca_id = '{C9}' and chave = 'diary' and versao = 1 returning versao;", '2')
+deve_falhar('sinc: convidado não apaga a criança de todos os aparelhos', SG, f"select public.apagar_crianca_em_todos('{C9}');", 'Só quem tem o cadastro')
+deve_passar('sinc: ninguém foi apagado ainda', SG, f"select count(*) from public.criancas_apagadas(array['{C9}']::uuid[]);", '0')
+deve_passar('sinc: dono apaga em todos os aparelhos', SF, f"select public.apagar_crianca_em_todos('{C9}');", 't')
+deve_passar('… a criança some da nuvem', SG, f"select count(*) from public.criancas where id = '{C9}';", '0')
+deve_passar('… e o aparelho da convidada sabe que foi apagada (não só que perdeu o acesso)', SG, f"select count(*) from public.criancas_apagadas(array['{C9}']::uuid[]);", '1')
+deve_passar('… quem nunca teve acesso não fica sabendo', U['duda'], f"select count(*) from public.criancas_apagadas(array['{C9}']::uuid[]);", '0')
+deve_falhar('sem login não consulta crianças apagadas', None, f"select public.criancas_apagadas(array['{C9}']::uuid[]);", 'permission denied')
+
 # ---------- segurança das funções ----------
 ok, out = psql("""select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname in ('public','private') and p.prosecdef

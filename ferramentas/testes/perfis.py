@@ -84,8 +84,8 @@ async def main():
 
         # atualizar cópia não duplica
         await pg.evaluate(f"(async()=>{{const p=await DB.profiles.get({leo}); p.stars=10; await DB.profiles.save(p)}})()")
-        await linha(pg, 'Léo Teste').locator('[data-env]').click(); await pg.wait_for_timeout(1000)
-        ok('"Atualizar cópia" atualiza a mesma criança, sem duplicar', len(sb.criancas) == 1 and sb.criancas[cid]['dados']['stars'] == 10 and sb.criancas[cid]['versao'] == 2)
+        await pg.wait_for_timeout(5500)
+        ok('mudança no perfil vai sozinha para a mesma criança, sem duplicar', len(sb.criancas) == 1 and sb.criancas[cid]['dados']['stars'] == 10 and sb.criancas[cid]['versao'] >= 2, sb.criancas[cid].get('versao'))
 
         # quem tem acesso
         sb.vinculos.append({'crianca_id': cid, 'usuario_id': caio, 'papel': 'profissional', 'principal': False, 'pode_ver_progresso': True, 'pode_registrar': False, 'pode_editar': False, 'criado_em': '2026-12-18T21:05:00Z'})
@@ -135,7 +135,7 @@ async def main():
         await pg.click('.tab[data-t="perfil"]'); await pg.wait_for_timeout(700)
         await pg.click('#del'); await pg.wait_for_timeout(300)
         m = await pg.evaluate("document.querySelector('.modal').textContent")
-        ok('excluir perfil local avisa que a cópia na nuvem não é apagada', 'cópia na nuvem' in m, m[:200])
+        ok('excluir perfil ligado à nuvem avisa que vai perguntar onde apagar', 'ligado à nuvem' in m and 'em todos' in m, m[:200])
         await pg.locator('.modal .actions button', has_text='Cancelar').click()
         ok('nenhuma chamada usou outra chave além da publicável', all(c[2].get('apikey', '').startswith('sb_publishable_') for c in sb.chamadas))
         ok('sem erros de JavaScript', not erros, erros)

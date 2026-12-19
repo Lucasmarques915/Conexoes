@@ -630,20 +630,29 @@ const Parent = (() => {
     U.$('#pin', body).onclick = async () => { await createPin(); };
     U.$('#del', body).onclick = async () => {
       const typed = await U.modal({
-        title: 'Excluir perfil', body: `<p>Esta ação não pode ser desfeita. Para confirmar, digite o nome <b>${e(p.name)}</b>:</p>${p.nuvem ? '<p class="small">Este perfil também tem uma cópia na nuvem, que <b>não</b> é apagada aqui. Para apagá-la, use a aba ☁️ Conta antes.</p>' : ''}<div class="field"><input id="cname" aria-label="Nome"></div>`,
+        title: 'Excluir perfil', body: `<p>Esta ação não pode ser desfeita. Para confirmar, digite o nome <b>${e(p.name)}</b>:</p>${p.nuvem ? '<p class="small">Este perfil está ligado à nuvem. Depois de confirmar o nome, você escolhe se apaga só neste aparelho ou em todos.</p>' : ''}<div class="field"><input id="cname" aria-label="Nome"></div>`,
         buttons: [{ label: 'Cancelar', value: null, cls: 'secondary' }, { label: 'Excluir', cls: 'danger', value: back => U.$('#cname', back).value }]
       });
       if (typed == null) return;
       if (typed.trim() !== p.name) return U.toast('O nome digitado não confere.', 'err');
+      // Ligado à nuvem: pergunta onde apagar (decisão de 19/12/2026).
+      let emTodos = false;
+      if (p.nuvem && p.nuvem.id && typeof Sinc !== 'undefined') {
+        const onde = await U.modal({
+          title: 'Apagar onde?',
+          body: '<p><b>Só neste aparelho:</b> a cópia da nuvem e os outros aparelhos continuam com o perfil.</p><p><b>Em todos os aparelhos e na nuvem:</b> só quem tem o cadastro pode escolher. O perfil some de todos os aparelhos ligados à conta e de quem foi convidado.</p>',
+          buttons: [{ label: 'Cancelar', value: null, cls: 'secondary' }, { label: 'Só neste aparelho', value: 'aqui', cls: 'secondary' }, { label: 'Em todos', value: 'todos', cls: 'danger' }]
+        });
+        if (onde == null) return;
+        emTodos = onde === 'todos';
+      }
       try {
-        await DB.profiles.remove(p.id);
-        if (typeof MyStories !== 'undefined') await MyStories.removeProfile(p.id);
-        if (typeof UseTest !== 'undefined') await UseTest.clear(p.id);
-        if (typeof Pro !== 'undefined') await Pro.removeProfile(p.id);   // dados do atendimento e anotações de sessão   // apaga as histórias e fotos do jogador
-        if (typeof Esquema !== 'undefined') await Esquema.limparChaves(p.id);   // agenda, diário, missões, prancha etc. (nada fica para trás)
+        // apaga o perfil, o histórico, as histórias com fotos, o atendimento e as chaves extras (nada fica para trás)
+        if (typeof Sinc !== 'undefined') await Sinc.apagarPerfil(p, emTodos);
+        else await Esquema.excluirPerfilCompleto(p.id);
         if (App.profile && App.profile.id === p.id) App.profile = null;
-        selectedId = null; U.toast('Perfil excluído.', 'ok'); screen(root);
-      } catch (err) { U.toast('Não foi possível excluir.', 'err'); }
+        selectedId = null; U.toast(emTodos ? 'Perfil apagado em todos os aparelhos e na nuvem.' : 'Perfil excluído deste aparelho.', 'ok'); screen(root);
+      } catch (err) { U.toast(err && err.message && emTodos ? err.message : 'Não foi possível excluir.', 'err', 5000); }
     };
   }
 

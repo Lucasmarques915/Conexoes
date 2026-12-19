@@ -28,6 +28,9 @@ const Esquema = (() => {
     unlockAll: { categoria: 'preferência', finalidade: 'Libera todos os prêmios da loja.', retencao: 'Até ser desligado.', sincronizar: 'aparelho' },
     assinaturaCache: { categoria: 'conta', finalidade: 'Última confirmação da assinatura (vale 7 dias sem internet). Fica fora do backup.', retencao: 'Até sair da conta.', sincronizar: 'nunca' },
     nuvemSessao: { categoria: 'credencial', finalidade: 'Sessão da conta na nuvem neste aparelho (tokens de acesso). Fica fora do backup.', retencao: 'Até sair da conta ou a sessão expirar.', sincronizar: 'nunca' },
+    dispositivoId: { categoria: 'técnico', finalidade: 'Identificador aleatório deste aparelho, para saber de onde veio cada registro na nuvem. Fica fora do backup.', retencao: 'Enquanto o jogo estiver instalado.', sincronizar: 'nunca' },
+    nuvemCursor: { categoria: 'técnico', finalidade: 'Até onde este aparelho já recebeu respostas e rodadas da nuvem. Fica fora do backup.', retencao: 'Até sair da conta.', sincronizar: 'nunca' },
+    nuvemIgnorar: { categoria: 'preferência', finalidade: 'Crianças da nuvem que foram apagadas só deste aparelho e não devem voltar sozinhas.', retencao: 'Até serem baixadas de novo.', sincronizar: 'nunca' },
     voiceConfig: { categoria: 'credencial', finalidade: 'Serviço de voz escolhido e chaves de API digitadas pelo usuário.', retencao: 'Até ser apagado.', sincronizar: 'nunca' }
   };
 
@@ -39,6 +42,7 @@ const Esquema = (() => {
     'agendaDone': { categoria: 'rotina', finalidade: 'Itens da agenda concluídos por dia.', retencao: 'Enquanto o perfil existir.', sincronizar: 'nuvem' },
     'diary': { categoria: 'emocional', finalidade: 'Diário de emoções (até 400 registros).', retencao: 'Enquanto o perfil existir.', sincronizar: 'nuvem' },
     'hints': { categoria: 'desenvolvimento', finalidade: 'Dicas já mostradas, para graduar a ajuda.', retencao: 'Enquanto o perfil existir.', sincronizar: 'nuvem' },
+    'nuvemBase': { categoria: 'técnico', finalidade: 'Cópia do perfil como estava na última sincronização, para juntar as mudanças de dois aparelhos.', retencao: 'Enquanto o perfil estiver ligado à nuvem.', sincronizar: 'nunca' },
     'pro': { categoria: 'profissional', finalidade: 'Dados do atendimento informados pelo profissional.', retencao: 'Enquanto o perfil existir.', sincronizar: 'nuvem', dono: 'profissional', tabela: 'anotacoes_profissionais' },
     'pro-sessoes': { categoria: 'profissional', finalidade: 'Registros de sessão e observações do profissional.', retencao: 'Enquanto o perfil existir.', sincronizar: 'nuvem', dono: 'profissional', tabela: 'anotacoes_profissionais' },
     'realm': { categoria: 'rotina', finalidade: 'Missões para casa e escola (até 500 registros).', retencao: 'Enquanto o perfil existir.', sincronizar: 'nuvem' },
@@ -65,6 +69,14 @@ const Esquema = (() => {
     await DB.profiles.remove(pid);
     await limparChaves(pid);
   }
+  /** Exclusão completa, igual à da Área dos responsáveis: histórias, teste de uso, atendimento e chaves. */
+  async function excluirPerfilCompleto(pid) {
+    await DB.profiles.remove(pid);
+    if (typeof MyStories !== 'undefined') await MyStories.removeProfile(pid);
+    if (typeof UseTest !== 'undefined') await UseTest.clear(pid);
+    if (typeof Pro !== 'undefined') await Pro.removeProfile(pid);
+    await limparChaves(pid);
+  }
   /** Apaga as chaves extras do perfil (settings e localStorage). Chamar por último na exclusão. */
   async function limparChaves(pid) {
     for (const k of chavesDoPerfil(pid)) { try { await DB.settings.del(k); } catch (e) { /* segue */ } }
@@ -78,5 +90,5 @@ const Esquema = (() => {
     return i > 0 ? POR_PERFIL[key.slice(0, i)] || null : null;
   }
 
-  return { STORES, GLOBAIS, POR_PERFIL, LOCAL_POR_PERFIL, BANCOS, chavesDoPerfil, excluirPerfil, limparChaves, registro };
+  return { STORES, GLOBAIS, POR_PERFIL, LOCAL_POR_PERFIL, BANCOS, chavesDoPerfil, excluirPerfil, excluirPerfilCompleto, limparChaves, registro };
 })();

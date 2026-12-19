@@ -26,9 +26,11 @@ loc = set(re.findall(r"localStorage\.(?:getItem|setItem)\('([\w]+)-'", ''.join(s
 ok('prefixos de localStorage estão no esquema', all(p + "': { categoria" in esq for p in loc), sorted(loc))
 
 # 2) A exclusão no parent.js limpa as chaves por último
-par = src[DEV + '/js/areas/parent.js']
-i_rm, i_pro, i_lim = par.find('DB.profiles.remove(p.id)'), par.find('Pro.removeProfile(p.id)'), par.find('Esquema.limparChaves(p.id)')
-ok('exclusão do perfil chama limparChaves depois dos outros módulos', 0 < i_rm < i_pro < i_lim)
+par = src[DEV + '/js/areas/parent.js']; esqf = src[DEV + '/js/dados/esquema.js']
+c = esqf[esqf.find('async function excluirPerfilCompleto'):]
+i_rm, i_pro, i_lim = c.find('DB.profiles.remove(pid)'), c.find('Pro.removeProfile(pid)'), c.find('await limparChaves(pid)')
+ok('exclusão do perfil chama limparChaves depois dos outros módulos', 0 <= i_rm < i_pro < i_lim, (i_rm, i_pro, i_lim))
+ok('Área dos responsáveis usa a exclusão completa (direto ou pela sincronização)', 'Sinc.apagarPerfil(p, emTodos)' in par and 'Esquema.excluirPerfilCompleto(p.id)' in par)
 
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_page()

@@ -94,18 +94,18 @@ const PerfisNuvem = (() => {
     if (tamanho > LIMITE) throw new Nuvem.ErroNuvem('Este perfil ficou grande demais para enviar.', 'grande', 0);
     const agora = new Date().toISOString();
     if (sit === 'nuvem') {
-      const r = await Nuvem.rest('criancas?id=eq.' + p.nuvem.id + '&select=id', { method: 'PATCH', body: { dados, alterado_no_aparelho_em: agora }, headers: { Prefer: 'return=representation' } });
-      if (!r || !r.length) {
-        // a cópia não existe mais (foi apagada na nuvem) ou a conta perdeu a permissão
-        throw new Nuvem.ErroNuvem('A cópia na nuvem não foi encontrada ou você não tem permissão para alterá-la.', 'nao_encontrada', 404);
-      }
-    } else {
-      const id = uuid();
-      await Nuvem.rest('criancas', { method: 'POST', body: { id, dados, alterado_no_aparelho_em: agora }, headers: { Prefer: 'return=minimal' } });
-      p.nuvem = { id, conta: u.id };
+      // já está na nuvem: a sincronização junta as mudanças dos dois lados (nunca sobrescreve)
+      if (typeof Sinc !== 'undefined') await Sinc.agora();
+      return (await DB.profiles.get(pid)) || p;
     }
-    p.nuvem.enviadoEm = Date.now();
-    await DB.profiles.save(p);
+    const id = uuid();
+    await Nuvem.rest('criancas', { method: 'POST', body: { id, dados, alterado_no_aparelho_em: agora }, headers: { Prefer: 'return=minimal' } });
+    p.nuvem = { id, conta: u.id, enviadoEm: Date.now() };
+    await DB.silencioso.put('profiles', p);
+    // ponto de partida da junção: o que acabou de ir para a nuvem
+    await DB.silencioso.put('settings', { key: 'nuvemBase:' + p.id, value: { perfil: dados, chaves: {} } });
+    // a partir daqui é automático: chaves extras, respostas e rodadas vão na sincronização
+    if (typeof Sinc !== 'undefined') Sinc.agendar(300);
     return p;
   }
 
