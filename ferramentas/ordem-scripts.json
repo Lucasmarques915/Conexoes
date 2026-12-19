@@ -8,6 +8,7 @@
  "js/plataforma/auth.js",
  "js/plataforma/perfis-nuvem.js",
  "js/plataforma/convites.js",
+ "js/plataforma/assinatura.js",
  "js/plataforma/conta-tela.js",
  "js/midia/audio.js",
  "js/midia/voice.js",

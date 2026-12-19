@@ -26,6 +26,7 @@ const Esquema = (() => {
     pinHash: { categoria: 'segurança', finalidade: 'Trava da Área dos responsáveis neste aparelho (só o hash do PIN).', retencao: 'Até ser trocado.', sincronizar: 'nunca' },
     lastBackup: { categoria: 'técnico', finalidade: 'Data do último backup, para lembrar de fazer outro.', retencao: 'Substituído a cada backup.', sincronizar: 'nunca' },
     unlockAll: { categoria: 'preferência', finalidade: 'Libera todos os prêmios da loja.', retencao: 'Até ser desligado.', sincronizar: 'aparelho' },
+    assinaturaCache: { categoria: 'conta', finalidade: 'Última confirmação da assinatura (vale 7 dias sem internet). Fica fora do backup.', retencao: 'Até sair da conta.', sincronizar: 'nunca' },
     nuvemSessao: { categoria: 'credencial', finalidade: 'Sessão da conta na nuvem neste aparelho (tokens de acesso). Fica fora do backup.', retencao: 'Até sair da conta ou a sessão expirar.', sincronizar: 'nunca' },
     voiceConfig: { categoria: 'credencial', finalidade: 'Serviço de voz escolhido e chaves de API digitadas pelo usuário.', retencao: 'Até ser apagado.', sincronizar: 'nunca' }
   };

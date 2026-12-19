@@ -24,7 +24,7 @@ async def main():
     async with async_playwright() as pw:
         b = await pw.chromium.launch(); ctx = await b.new_context(service_workers='block', viewport={'width': 412, 'height': 900}); pg = await ctx.new_page()
         errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
-        await pg.goto('http://localhost:8766/index.html'); await pg.wait_for_timeout(1500)
+        await pg.goto('http://localhost:8797/index.html'); await pg.wait_for_timeout(1500)
         # ---- 1 e 2: cadastro sem escolha de nível e avaliação automática
         await pg.evaluate("App.go('newProfile', {}, {reset:true})"); await pg.wait_for_timeout(700)
         has = await pg.evaluate("({lv: !!document.querySelector('#lv, .level-pick'), diff: !!document.querySelector('#fdiff'), txt: /Nível das atividades|Dificuldade inicial/.test(document.querySelector('#pform').textContent)})")
@@ -80,7 +80,7 @@ async def main():
         tm = await pg.evaluate("""(()=>{const p={age:8,skillLevel:{memoria:3},skillStats:{}};const rs=[];for(let i=0;i<10;i++)rs.push({skill:'Memória visual',area:'memoria',firstTryExpected:true,reached:true,attempts:1,hint:0,ms:i<3?3000:60000});Adaptive.afterRoundSkills(p,rs,7);return p.skillLevel.memoria})()""")
         ok('Acertos lentos não fazem o nível descer (tempo nunca sozinho)', tm >= 3, f'nível {tm}')
         # ---- 6: persistência após sair e voltar
-        await pg.goto('http://localhost:8766/index.html'); await pg.wait_for_timeout(1500)
+        await pg.goto('http://localhost:8797/index.html'); await pg.wait_for_timeout(1500)
         saved = await pg.evaluate(f"(async()=>{{const p=await DB.profiles.get({pid}); return {{lv:p.skillLevel, log:(p.skillLog||[]).length, stats:Object.keys(p.skillStats||{{}}).length}}}})()")
         ok('Histórico e níveis continuam depois de sair e voltar', saved['lv'] == lv and saved['log'] > 0, json.dumps(saved))
         # ---- área do profissional: aba Níveis e ajuste manual

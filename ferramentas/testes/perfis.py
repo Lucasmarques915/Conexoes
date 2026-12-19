@@ -27,6 +27,8 @@ async def main():
     sb = Falso()
     bia = novo_usuario(sb, 'bia@teste.local', 'Bia', 'profissional')
     caio = novo_usuario(sb, 'caio@teste.local', 'Caio', 'profissional')
+    for _u in list(sb.contas):
+        sb.assinaturas[_u] = {'status': 'cortesia', 'plano': 'profissional', 'ciclo': None}
     async with async_playwright() as pw:
         b = await pw.chromium.launch()
         ctx = await b.new_context(service_workers='block', viewport={'width': 412, 'height': 900})

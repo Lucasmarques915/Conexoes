@@ -82,3 +82,12 @@ Testes: ver relatório da Etapa 2. Como voltar atrás: restaurar `conexoes-dev-e
 - `js/plataforma/auth.js`: `Nuvem.rpc`; mensagens das funções do banco (P0001) aparecem como foram escritas, em português.
 - `js/plataforma/conta-tela.js`: botão "Acessos e convites" para quem administra; perfis enviados por outra conta mostram as permissões da conta atual.
 - Teste `convites.py` (31), incluindo conferência dos nomes de parâmetros contra o SQL.
+
+## Etapa extra — Assinatura com o Asaas (19/12/2026, só ambiente de testes)
+- Decisões: Família até 2 crianças, Profissional até 20, Clínica depois; 5 dias grátis com cartão; sem versão gratuita; convidado não paga e joga só com as crianças compartilhadas; 7 dias sem internet; Asaas.
+- `supabase/migrations/20261219000001_assinaturas.sql`: planos, assinaturas (só o servidor grava), eventos do Asaas, limite de crianças por plano, limites de convidados por criança, funções do servidor (checkout, aviso, cancelamento, arrependimento em 7 dias).
+- `supabase/functions/`: assinatura-checkout (página de pagamento do Asaas; o cartão nunca passa pelo app), asaas-webhook (token no header), assinatura-cancelar (devolve se a 1ª cobrança foi há menos de 7 dias).
+- `js/plataforma/assinatura.js`: regra de acesso, tela de planos (rota "acesso"), quadro Assinatura na aba Conta, volta do pagamento. A Área dos responsáveis nunca é bloqueada.
+- `js/plataforma/auth.js`: uma renovação de token por vez (evita perder a sessão).
+- `js/dados/db.js`: a confirmação da assinatura fica fora do backup.
+- Testes: testar_banco.py (120), testar_funcoes.mjs (27), assinatura.py (38). Os testes do jogo rodam na cópia sem conta (porta 8797).

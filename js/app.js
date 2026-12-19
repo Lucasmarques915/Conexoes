@@ -43,7 +43,8 @@ const App = {
     characters: (r, p) => Screens.characters(r, p),
     settings: (r, p) => Screens.settings(r, p),
     parent: (r, p) => Parent.screen(r, p),
-    pro: (r, p) => Pro.screen(r, p)
+    pro: (r, p) => Pro.screen(r, p),
+    acesso: (r, p) => AssinaturaTela.screen(r, p)
   },
   /* Telas que exigem um jogador selecionado */
   needsProfile: ['characters', 'menu', 'activities', 'challenges', 'progress', 'profile', 'stories', 'story', 'situations', 'situation', 'journey', 'mission', 'calm', 'wardrobe', 'module', 'activity', 'reward', 'assess', 'mystories', 'vmodel', 'achievements', 'aac', 'avatar'],
@@ -59,7 +60,12 @@ const App = {
     if (!ok) U.toast('Não foi possível usar o armazenamento local. O progresso não será salvo.', 'err', 6000);
     DB.requestPersistence();
     try { this.unlockAll = await DB.settings.get('unlockAll', false); } catch (e) { }
-    if (typeof ContaTela !== 'undefined' && Nuvem.ativa()) ContaTela.aoAbrir();   // volta do link do e-mail (não bloqueia a abertura)
+    if (typeof ContaTela !== 'undefined' && Nuvem.ativa()) {
+      ContaTela.aoAbrir();          // volta do link do e-mail (não bloqueia a abertura)
+      AssinaturaTela.aoAbrir();     // volta da página de pagamento
+      await Assinatura.carregar();  // última confirmação guardada (vale 7 dias sem internet)
+      Assinatura.atualizar().catch(() => { });
+    }
     await Voice.loadConfig();
     await Illu.load();
     U.$('#btn-back').innerHTML = Icons.get('back'); U.$('#btn-repeat').innerHTML = Icons.get('sound'); U.$('#btn-settings').innerHTML = Icons.get('settings'); U.$('#btn-calm').innerHTML = Icons.get('leaf');
@@ -82,6 +88,12 @@ const App = {
   async go(name, params = {}, opts = {}) {
     if (!this.routes[name]) name = 'splash';
     if (this.needsProfile.includes(name) && !this.profile) name = 'profiles';
+    // Sem versão gratuita: onde há conta na nuvem, jogar exige plano ou convite (a Área dos responsáveis fica sempre aberta)
+    if (typeof Assinatura !== 'undefined' && Nuvem.ativa() && !['splash', 'parent', 'acesso'].includes(name)) {
+      const criar = name === 'newProfile';
+      const perfil = this.needsProfile.includes(name) ? this.profile : null;
+      if (!Assinatura.permitidoAgora(perfil, { criar })) name = 'acesso';
+    }
     const cur = this.stack[this.stack.length - 1];
     if (cur && cur.name === 'activity' && name !== 'reward') await Engine.abort();
     if (opts.reset) this.stack = [];

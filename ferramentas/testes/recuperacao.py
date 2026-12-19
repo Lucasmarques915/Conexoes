@@ -13,7 +13,7 @@ async def main():
         pg = await ctx.new_page()
         errs = []
         pg.on('pageerror', lambda e: errs.append(str(e)))
-        await pg.goto('http://localhost:8766/index.html'); await pg.wait_for_timeout(1500)
+        await pg.goto('http://localhost:8797/index.html'); await pg.wait_for_timeout(1500)
         print('ícones instalados:', await pg.evaluate("GameIcons.installed()"), '| lições de vídeo:', await pg.evaluate("Object.keys(VIDEO_LIB).length"))
         await pg.evaluate("""async()=>{
           for (const [n,a] of [['Ana',7],['Beto',12]]) { const p={name:n,age:a,level:2,gender:n==='Ana'?'f':'m',stars:0,startDate:Date.now(),avatar:{kid:'teo'}}; p.prefs=App.defaultPrefs(2); p.prefs.narration=false; await DB.profiles.save(p); }

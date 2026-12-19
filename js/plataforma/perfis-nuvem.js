@@ -83,6 +83,12 @@ const PerfisNuvem = (() => {
     const p = await DB.profiles.get(pid); if (!p) throw new Nuvem.ErroNuvem('Perfil não encontrado.', 'perfil', 0);
     const sit = situacao(p, u);
     if (sit === 'outra-conta') throw new Nuvem.ErroNuvem('Este perfil foi enviado por outra conta. Entre com ela para atualizar.', 'outra_conta', 0);
+    if (sit === 'local' && typeof Assinatura !== 'undefined') {
+      const c = await Assinatura.atualizar().catch(() => Assinatura.cache);
+      const d = c && c.dados;
+      if (d && !d.acesso) throw new Nuvem.ErroNuvem('Para enviar crianças para a nuvem, é preciso uma assinatura ativa.', 'sem_plano', 0);
+      if (d && d.limite_criancas && d.criancas_no_cadastro >= d.limite_criancas) throw new Nuvem.ErroNuvem(`O plano ${d.nome_plano} permite até ${d.limite_criancas} crianças no seu cadastro.`, 'limite', 0);
+    }
     if (!(await temAutorizacao())) throw new Nuvem.ErroNuvem('Para enviar, autorize antes “Dados das crianças na nuvem”.', 'sem_consentimento', 0);
     const { dados, tamanho } = preparar(p);
     if (tamanho > LIMITE) throw new Nuvem.ErroNuvem('Este perfil ficou grande demais para enviar.', 'grande', 0);

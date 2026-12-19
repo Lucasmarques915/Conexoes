@@ -13,7 +13,7 @@ async def run(W, H, only=None):
     found = {}
     async with async_playwright() as pw:
         b = await pw.chromium.launch(); ctx = await b.new_context(service_workers='block', viewport={'width': W, 'height': H}); pg = await ctx.new_page()
-        await pg.goto('http://localhost:8766/index.html'); await pg.wait_for_timeout(1200)
+        await pg.goto('http://localhost:8797/index.html'); await pg.wait_for_timeout(1200)
         await pg.evaluate("""async()=>{const p={name:(window.__NOME||'Maria Eduarda Fernandes'),age:9,level:2,gender:'m',stars:6,startDate:Date.now(),avatar:{kid:'caio'}}; p.prefs=App.defaultPrefs(2); p.prefs.narration=false; p.prefs.music=false; const id=await DB.profiles.save(p); await App.setProfile(Object.assign(p,{id:p.id||id}));}""")
         routes = await pg.evaluate("Object.keys(App.routes||{})")
         for s in SCREENS:

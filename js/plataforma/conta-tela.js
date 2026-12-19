@@ -121,8 +121,9 @@ const ContaTela = (() => {
         ${opcionalFaltando ? '<button class="btn secondary small" id="c-opcional">Autorizar dados das crianças na nuvem</button>' : ''}
         <h3 style="margin-top:16px">Segurança</h3>
         <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn secondary small" id="c-trocar">Trocar senha</button><button class="btn secondary small" id="c-sair">Sair desta conta</button></div></div>
-      </div><div id="c-criancas"></div><div id="c-convite"></div>`;
+      </div><div id="c-assinatura"></div><div id="c-criancas"></div><div id="c-convite"></div>`;
     if (!faltam.length && !falha) {
+      AssinaturaTela.quadro(U.$('#c-assinatura', body), redraw);
       secaoCriancas(U.$('#c-criancas', body), u, redraw, tem('dados_de_criancas_na_nuvem'));
       ConvitesTela.quadroAceitar(U.$('#c-convite', body), redraw);
     }

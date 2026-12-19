@@ -9,7 +9,7 @@ async def main():
     async with async_playwright() as pw:
         b = await pw.chromium.launch(); pg = await (await b.new_context(service_workers='block', viewport={'width': 412, 'height': 900})).new_page()
         errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
-        await pg.goto('http://localhost:8766/index.html'); await pg.wait_for_timeout(1500)
+        await pg.goto('http://localhost:8797/index.html'); await pg.wait_for_timeout(1500)
         await pg.evaluate("""async()=>{const p={name:'Teste',age:9,level:3,avatar:{kid:'jessye'},startDate:Date.now()}; p.prefs=App.defaultPrefs(3); p.prefs.narration=false; p.prefs.music=false; const id=await DB.profiles.save(p); await App.setProfile(Object.assign(p,{id:p.id||id}));}""")
         # 1. gênero vem do cadastro dos personagens
         g = await pg.evaluate("Object.fromEntries(['teo','caio','bia','jessye','lia','adulto','xyz'].map(k=>[k,Gender.ofChar(k)]))")

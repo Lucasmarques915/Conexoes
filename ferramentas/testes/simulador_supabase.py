@@ -11,6 +11,11 @@ class Falso:
     def __init__(s):
         s.usuarios = {}; s.contas = {}; s.consent = []; s.chamadas = []; s.tokens = {}; s.confirmar = True
         s.criancas = {}; s.vinculos = []; s.convites = []; s.log = []; s.falhas = {}
+        s.assinaturas = {}; s.planos = [
+            {'codigo': 'familia', 'nome': 'Família', 'preco_mensal': 24.9, 'preco_anual': 249, 'limite_criancas': 2, 'disponivel': True},
+            {'codigo': 'profissional', 'nome': 'Profissional', 'preco_mensal': 69.9, 'preco_anual': 699, 'limite_criancas': 20, 'disponivel': True},
+            {'codigo': 'clinica', 'nome': 'Clínica', 'preco_mensal': 199.9, 'preco_anual': 1999, 'limite_criancas': 150, 'disponivel': False}]
+        s.funcoes = []
     def sessao(s, uid):
         t = 'tok-' + uuid.uuid4().hex; s.tokens[t] = uid
         u = s.usuarios[uid]
@@ -28,6 +33,20 @@ class Falso:
         if r.method == 'OPTIONS': return await route.fulfill(status=200, headers={'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*'})
         if h.get('apikey') != CHAVE: return await resp(401, {'message': 'Invalid API key'})
         p = u.path
+        if p == '/rest/v1/planos': return await resp(200, s.planos)
+        if p.startswith('/functions/v1/'):
+            uid = s.quem(h)
+            if not uid: return await resp(401, {'erro': 'Entre na sua conta primeiro.'})
+            nome = p.split('/')[-1]; s.funcoes.append((nome, corpo, uid))
+            if nome == 'assinatura-checkout':
+                a = s.assinaturas.get(uid)
+                if a and a['status'] in ('teste', 'ativa', 'atrasada', 'cortesia'): return await resp(409, {'erro': 'Você já tem uma assinatura ativa.'})
+                teste = not (a and a.get('teste_usado'))
+                s.assinaturas[uid] = dict(a or {}, status='aguardando', plano=corpo['plano'], ciclo=corpo['ciclo'])
+                return await resp(200, {'url': 'https://sandbox.asaas.com/checkoutSession/show?id=chk_teste', 'teste': teste})
+            if nome == 'assinatura-cancelar':
+                a = s.assinaturas.get(uid); a['status'] = 'encerrada' if a['status'] == 'teste' else 'cancelada'
+                return await resp(200, {'ok': True, 'reembolsada': False, 'durante_teste': a['status'] == 'encerrada'})
         if p == '/auth/v1/signup':
             if any(x['email'] == corpo['email'] for x in s.usuarios.values()): return await resp(422, {'code': 422, 'error_code': 'user_already_exists', 'msg': 'User already registered'})
             uid = str(uuid.uuid4()); s.usuarios[uid] = {'email': corpo['email'], 'senha': corpo['password'], 'confirmado': not s.confirmar, 'redirect': q.get('redirect_to', [''])[0]}
@@ -119,6 +138,15 @@ class Falso:
     def registrar(s, uid, acao, c, alvo=None): s.log.insert(0, {'ocorreu_em': '2026-12-18T21:%02d:00Z' % (len(s.log) % 60), 'acao': acao, 'usuario_id': uid, 'alvo_usuario_id': alvo, 'detalhes': {}})
     async def rpc(s, nome, a, uid, resp):
         erro = lambda m: resp(400, {'code': 'P0001', 'message': m})
+        if nome == 'minha_assinatura':
+            a = s.assinaturas.get(uid) or {}
+            pl = next((x for x in s.planos if x['codigo'] == a.get('plano')), {})
+            st = a.get('status', 'sem_assinatura')
+            return await resp(200, [{'plano': a.get('plano'), 'nome_plano': pl.get('nome'), 'ciclo': a.get('ciclo'), 'status': st,
+                'acesso': st in ('teste', 'ativa', 'cortesia') or (st == 'cancelada'), 'teste_usado': a.get('teste_usado', False),
+                'teste_ate': a.get('teste_ate'), 'periodo_fim': a.get('periodo_fim'), 'cancelada_em': None,
+                'criancas_no_cadastro': sum(1 for v in s.vinculos if v['usuario_id'] == uid and v['principal']),
+                'limite_criancas': pl.get('limite_criancas'), 'convidado_em': sum(1 for v in s.vinculos if v['usuario_id'] == uid and not v['principal'])}])
         if nome == 'criar_convite':
             if not s.adm(a['p_crianca'], uid): return await erro('Sem permissão para convidar.')
             import random, string

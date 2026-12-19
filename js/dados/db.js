@@ -130,7 +130,7 @@ const DB = (() => {
     const data = { app: 'amigos-do-mundo', version: VERSION, exportedAt: new Date().toISOString() };
     for (const s of STORES) data[s] = await getAll(s);
     // chaves de serviços de voz e a sessão da conta na nuvem não vão para o arquivo de backup
-    const FORA = ['voiceConfig', 'nuvemSessao'];
+    const FORA = ['voiceConfig', 'nuvemSessao', 'assinaturaCache'];
     data.settings = data.settings.filter(x => !FORA.includes(x.key));
     // preferências do espaço de tranquilidade (ficam fora do banco)
     data.local = {};
@@ -157,9 +157,9 @@ const DB = (() => {
     if (err) throw new Error(err);
     // mantém as credenciais deste aparelho (voz e conta na nuvem); nunca vêm de um arquivo
     const manter = [];
-    for (const k of ['voiceConfig', 'nuvemSessao']) { const v = await get('settings', k); if (v) manter.push(v); }
+    for (const k of ['voiceConfig', 'nuvemSessao', 'assinaturaCache']) { const v = await get('settings', k); if (v) manter.push(v); }
     for (const s of STORES) await clear(s);
-    for (const s of STORES) for (const row of data[s]) if (!(s === 'settings' && row && ['voiceConfig', 'nuvemSessao'].includes(row.key))) await put(s, row);
+    for (const s of STORES) for (const row of data[s]) if (!(s === 'settings' && row && ['voiceConfig', 'nuvemSessao', 'assinaturaCache'].includes(row.key))) await put(s, row);
     for (const v of manter) await put('settings', v);
     if (data.local && typeof data.local === 'object') {
       try { Object.entries(data.local).forEach(([k, v]) => { if (k.startsWith('calm-') && typeof v === 'string') localStorage.setItem(k, v); }); } catch (e) { /* segue */ }

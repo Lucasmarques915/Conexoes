@@ -46,6 +46,8 @@ def pessoa(pg, nome): return pg.locator('.modal li[data-u]', has_text=nome)
 async def main():
     sb = Falso()
     ana = novo(sb, 'ana@teste.local', 'Ana', 'responsavel'); bia = novo(sb, 'bia@teste.local', 'Bia', 'profissional'); caio = novo(sb, 'caio@teste.local', 'Caio', 'responsavel')
+    for _u in list(sb.contas):
+        sb.assinaturas[_u] = {'status': 'cortesia', 'plano': 'profissional', 'ciclo': None}
     async with async_playwright() as pw:
         b = await pw.chromium.launch()
         ctx = await b.new_context(service_workers='block', viewport={'width': 412, 'height': 900})

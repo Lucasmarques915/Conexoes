@@ -3,7 +3,7 @@ from playwright.async_api import async_playwright
 async def main():
     async with async_playwright() as pw:
         b=await pw.chromium.launch(); pg=await (await b.new_context(service_workers='block',viewport={'width':412,'height':900})).new_page()
-        await pg.goto('http://localhost:8766/index.html'); await pg.wait_for_timeout(1200)
+        await pg.goto('http://localhost:8797/index.html'); await pg.wait_for_timeout(1200)
         await pg.evaluate("""async()=>{const p={name:'Lucas',age:9,level:3,avatar:{kid:'caio'}}; p.prefs=App.defaultPrefs(3); p.prefs.narration=false; const id=await DB.profiles.save(p); await App.setProfile(Object.assign(p,{id:p.id||id}));}""")
         # pergunta da tela do usuário: "O celular não carrega" usa o cenário digital
         sc = await pg.evaluate("(()=>{const q=Content.questionsFor(7,{level:3,age:9}).concat(Content.questionsFor(4,{level:3,age:9})).find(q=>/celular não carrega/i.test(q.prompt||'')); return q ? Scenes.pick(q) : null})()")

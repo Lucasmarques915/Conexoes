@@ -117,8 +117,8 @@ async def main():
 
         # sessão expirada é renovada
         await pg.evaluate("(async()=>{const s=await DB.settings.get('nuvemSessao'); s.expires_at=1; await DB.settings.set('nuvemSessao', s)})()")
-        await pg.reload(); await pg.wait_for_timeout(1200)
         n0 = sum(1 for c in sb.chamadas if c[1] == '/auth/v1/token')
+        await pg.reload(); await pg.wait_for_timeout(1200)
         await pg.evaluate("Nuvem.minhaConta()"); await pg.wait_for_timeout(300)
         ok('token vencido é renovado sozinho', sum(1 for c in sb.chamadas if c[1] == '/auth/v1/token') == n0 + 1)
 

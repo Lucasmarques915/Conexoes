@@ -83,17 +83,21 @@ const Nuvem = (() => {
     return sessao;
   }
   /** Token válido (renova se faltar menos de 1 minuto). null se não houver sessão. */
+  let renovando = null;   // uma renovação por vez: o refresh token só pode ser usado uma vez
   async function token() {
     await carregar();
     if (!sessao) return null;
     if (sessao.expires_at - 60 > Date.now() / 1000) return sessao.access_token;
-    try {
-      const s = await http('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: sessao.refresh_token } });
-      await guardar(s); return sessao.access_token;
-    } catch (e) {
-      if (e.codigo === 'offline') throw e;       // sem internet: mantém a sessão para tentar depois
-      await guardar(null); throw new ErroNuvem(MSG.session_not_found, 'sessao', e.status);
-    }
+    if (!renovando) renovando = (async () => {
+      try {
+        const s = await http('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: sessao.refresh_token } });
+        await guardar(s); return sessao.access_token;
+      } catch (e) {
+        if (e.codigo === 'offline') throw e;       // sem internet: mantém a sessão para tentar depois
+        await guardar(null); throw new ErroNuvem(MSG.session_not_found, 'sessao', e.status);
+      } finally { renovando = null; }
+    })();
+    return renovando;
   }
   async function usuario() { await carregar(); return sessao ? sessao.user : null; }
 

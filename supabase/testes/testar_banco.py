@@ -17,6 +17,13 @@ def psql(sql, banco=BANCO):
     r = subprocess.run(BASE + ['-d', banco], input=sql, capture_output=True, text=True)
     return r.returncode == 0, (r.stdout.strip() if r.returncode == 0 else r.stderr.strip())
 
+def servidor(sql):
+    """Roda sql como a chave secreta (service_role), como fazem as funções do servidor."""
+    return psql("begin; set local role service_role;\n" + sql + "\ncommit;")
+
+def cortesia(uid, plano='profissional'):
+    psql(f"insert into public.assinaturas (usuario_id, plano, status) values ('{uid}', '{plano}', 'cortesia') on conflict (usuario_id) do update set plano = excluded.plano, status = 'cortesia';")
+
 def como(uid, sql):
     """Roda sql como usuário logado (uid) ou anônimo (uid=None), numa transação."""
     papel = 'authenticated' if uid else 'anon'
@@ -55,6 +62,8 @@ for n, uid in U.items():
     psql(f"insert into auth.users (id, email, raw_user_meta_data) values ('{uid}', '{n}@teste.local', '{json.dumps({'nome': meta[n][0], 'papel': meta[n][1]})}');")
 psql(f"insert into auth.users (id, email, raw_user_meta_data) values ('{uuid.uuid4()}', 'x@teste.local', '{{\"papel\":\"admin\"}}');")
 psql(f"insert into private.administradores (usuario_id) values ('{U['eva']}');")
+# Assinaturas para os testes de permissão (as regras de plano têm testes próprios no fim)
+for n in ['ana', 'bia']: cortesia(U[n])
 
 ok, out = psql("select count(*) from public.contas where papel = 'profissional'")
 checar('cadastro cria conta com o papel escolhido', out == '1', out)
@@ -210,13 +219,71 @@ ok, out = psql(f"select count(*) from private.auditoria where crianca_id = '{C1}
 checar('… e a exclusão fica registrada na auditoria', out == '1', out)
 
 F, C3 = str(uuid.uuid4()), str(uuid.uuid4())
-psql(f"insert into auth.users (id, email) values ('{F}', 'fabi@teste.local');")
+psql(f"insert into auth.users (id, email) values ('{F}', 'fabi@teste.local');"); cortesia(F, 'familia')
 deve_passar('responsável única cadastra criança', F,
             "insert into public.consentimentos (tipo, versao_documento) values ('dados_de_criancas_na_nuvem','2026-12');"
             f"insert into public.criancas (id) values ('{C3}');"
             f"insert into public.tentativas (id, crianca_id, ocorreu_em, dados) values ('{uuid.uuid4()}', '{C3}', now(), '{{}}');")
 ok, out = psql(f"delete from auth.users where id = '{F}'; select count(*) from public.criancas where id = '{C3}';")
 checar('apagar a conta sem outro responsável exclui a criança e os dados dela', ok and out == '0', out)
+
+# ---------- assinaturas e limites (migração 2) ----------
+G, H = str(uuid.uuid4()), str(uuid.uuid4())
+psql(f"insert into auth.users (id, email) values ('{G}', 'gabi@teste.local'), ('{H}', 'hugo@teste.local');")
+consent = "insert into public.consentimentos (tipo, versao_documento) values ('dados_de_criancas_na_nuvem','2026-12');"
+deve_passar('planos são públicos (preços e limites)', None, "select string_agg(codigo || ':' || limite_criancas, ',' order by ordem) from public.planos;", 'familia:2,profissional:20,clinica:150')
+deve_passar('sem assinatura: minha_assinatura mostra sem acesso', G, "select status || ',' || acesso from public.minha_assinatura();", 'sem_assinatura,false')
+deve_falhar('sem assinatura: não cadastra criança na nuvem', G, consent + f"insert into public.criancas (id) values ('{uuid.uuid4()}');", 'row-level security')
+deve_falhar('app não consegue se dar uma assinatura', G, f"insert into public.assinaturas (usuario_id, plano, status) values ('{G}', 'profissional', 'cortesia');", 'permission denied')
+deve_falhar('app não chama as funções do servidor', G, "select public.asaas_processar_evento('{}'::jsonb);", 'permission denied')
+
+ok_, out = servidor(f"select public.asaas_pode_testar('{G}', 'gabi@teste.local');")
+checar('servidor: teste grátis disponível para conta nova', ok_ and out == 't', out)
+ok_, out = servidor(f"select public.asaas_checkout_criado('{G}', 'familia', 'mensal', 'chk_gabi_1', now() + interval '5 days');")
+checar('servidor: registra o checkout criado', ok_, out)
+deve_passar('checkout criado sem pagar: ainda sem acesso', G, "select status || ',' || acesso from public.minha_assinatura();", 'aguardando,false')
+ok_, out = servidor("""select public.asaas_processar_evento('{"id":"evt_1","event":"CHECKOUT_PAID","checkout":{"id":"chk_gabi_1","status":"PAID"}}');""")
+checar('aviso CHECKOUT_PAID inicia o teste grátis', out == 'checkout_pago', out)
+deve_passar('… acesso liberado como "teste", plano Família', G, "select status || ',' || acesso || ',' || plano || ',' || teste_usado from public.minha_assinatura();", 'teste,true,familia,true')
+ok_, out = servidor("""select public.asaas_processar_evento('{"id":"evt_1","event":"CHECKOUT_PAID","checkout":{"id":"chk_gabi_1"}}');""")
+checar('o mesmo aviso repetido não conta duas vezes', out == 'repetido', out)
+ok_, out = servidor(f"select public.asaas_pode_testar('{G}', 'GABI@teste.local ');")
+checar('teste grátis não se repete (nem com o e-mail em maiúsculas)', out == 'f', out)
+
+C4, C5, C6 = (str(uuid.uuid4()) for _ in range(3))
+deve_passar('plano Família: cadastra a 1ª e a 2ª criança', G, consent + f"insert into public.criancas (id) values ('{C4}'); insert into public.criancas (id) values ('{C5}'); select private.criancas_no_cadastro();", '2')
+deve_falhar('plano Família: a 3ª criança é recusada', G, f"insert into public.criancas (id) values ('{C6}');", 'row-level security')
+codigos = []
+for i in range(3):
+    ok_, c = como(G, f"select public.criar_convite('{C4}', 'profissional');"); codigos.append(ok_)
+checar('plano Família: 3 convites para profissionais na mesma criança', all(codigos))
+deve_falhar('… o 4º é recusado com o motivo', G, f"select public.criar_convite('{C4}', 'profissional');", 'permite até 3 profissionais convidados')
+
+ok_, out = servidor("""select public.asaas_processar_evento('{"id":"evt_2","event":"PAYMENT_CONFIRMED","payment":{"id":"pay_1","subscription":"sub_gabi","customer":"cus_gabi","dueDate":"2026-12-24","externalReference":null},"customer_email":"gabi@teste.local"}');""")
+checar('pagamento confirmado (achado pelo e-mail do cliente) ativa a assinatura', out == 'pagamento_confirmado', out)
+ok_, out = psql(f"select status || ',' || asaas_assinatura || ',' || asaas_cliente || ',' || (periodo_fim::date) from public.assinaturas where usuario_id = '{G}';")
+checar('… guarda ids do Asaas e vale até 1 mês depois do vencimento', out == 'ativa,sub_gabi,cus_gabi,2027-01-24', out)
+ok_, out = servidor("""select public.asaas_processar_evento('{"id":"evt_3","event":"PAYMENT_OVERDUE","payment":{"id":"pay_2","subscription":"sub_gabi","dueDate":"2027-01-24"}}');""")
+deve_passar('pagamento atrasado: continua com acesso na tolerância', G, "select status || ',' || acesso from public.minha_assinatura();", 'atrasada,true')
+psql(f"update public.assinaturas set atrasada_desde = now() - interval '8 days' where usuario_id = '{G}';")
+deve_passar('atraso além de 7 dias: sem acesso', G, "select status || ',' || acesso from public.minha_assinatura();", 'atrasada,false')
+deve_falhar('… e não cria convites', G, f"select public.criar_convite('{C5}', 'responsavel');", 'assinatura ativa')
+deve_passar('… mas nada é apagado: as 2 crianças continuam visíveis', G, "select count(*) from public.criancas;", '2')
+ok_, out = servidor("""select public.asaas_processar_evento('{"id":"evt_4","event":"PAYMENT_RECEIVED","payment":{"id":"pay_2","subscription":"sub_gabi","dueDate":"2027-01-24"}}');""")
+deve_passar('pagamento recebido depois do atraso: volta a ter acesso', G, "select status || ',' || acesso from public.minha_assinatura();", 'ativa,true')
+ok_, out = servidor(f"select reembolso from public.asaas_dados_cancelamento('{G}');")
+checar('dentro de 7 dias da 1ª cobrança, cancelamento dá direito a reembolso', out == 't', out)
+ok_, out = servidor(f"select public.asaas_marcar_cancelada('{G}', false);")
+deve_passar('cancelada sem reembolso: acesso até o fim do período pago', G, "select status || ',' || acesso from public.minha_assinatura();", 'cancelada,true')
+ok_, out = servidor("""select public.asaas_processar_evento('{"id":"evt_5","event":"PAYMENT_REFUNDED","payment":{"id":"pay_1","subscription":"sub_gabi"}}');""")
+deve_passar('pagamento devolvido: acesso encerrado', G, "select status || ',' || acesso from public.minha_assinatura();", 'encerrada,false')
+ok_, out = servidor("""select public.asaas_processar_evento('{"id":"evt_6","event":"PAYMENT_CONFIRMED","payment":{"id":"pay_x","subscription":"sub_desconhecida","customer":"cus_x"}}');""")
+checar('aviso de pagamento sem conta correspondente fica guardado sem afetar ninguém', out == 'sem_conta', out)
+ok_, out = psql("select count(*) from private.eventos_asaas where id = 'evt_6' and usuario_id is null;")
+checar('… e pode ser conferido depois', out == '1', out)
+deve_passar('dono sem assinatura continua vendo a própria criança (nada é bloqueado para leitura)', U['duda'], f"select count(*) from public.criancas where id = '{C2}';", '1')
+deve_passar('minha_assinatura conta as crianças em que a conta é convidada', U['bia'], "select status || ',' || acesso || ',' || convidado_em from public.minha_assinatura();", 'cortesia,true,1')
+deve_falhar('cliente não lê assinatura de outra pessoa', H, f"select count(*) / (select count(*) from public.assinaturas where usuario_id = '{G}') from public.assinaturas;", 'division by zero')
 
 # ---------- segurança das funções ----------
 ok, out = psql("""select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -226,8 +293,8 @@ checar('toda função security definer fixa o search_path', out == '0', out)
 ok, out = psql("""select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity;""")
 checar('RLS ligado em todas as tabelas do esquema public', out == '0', out)
-ok, out = psql("select count(*) from information_schema.role_table_grants where grantee = 'anon' and table_schema in ('public','private');")
-checar('papel anônimo sem nenhuma permissão em tabelas', out == '0', out)
+ok, out = psql("select string_agg(distinct table_name || ':' || privilege_type, ',') from information_schema.role_table_grants where grantee = 'anon' and table_schema in ('public','private');")
+checar('papel anônimo só lê a tabela de planos (preços públicos)', out == 'planos:SELECT', out)
 ok, out = psql("""select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname in ('public','private') and has_function_privilege('anon', p.oid, 'execute');""")
 checar('papel anônimo não executa nenhuma função', out == '0', out)
