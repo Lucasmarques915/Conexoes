@@ -10,7 +10,7 @@ class Falso:
     """Supabase simulado em memória."""
     def __init__(s):
         s.usuarios = {}; s.contas = {}; s.consent = []; s.chamadas = []; s.tokens = {}; s.confirmar = True
-        s.criancas = {}; s.vinculos = []
+        s.criancas = {}; s.vinculos = []; s.convites = []; s.log = []; s.falhas = {}
     def sessao(s, uid):
         t = 'tok-' + uuid.uuid4().hex; s.tokens[t] = uid
         u = s.usuarios[uid]
@@ -76,6 +76,13 @@ class Falso:
                     for c in s.consent:
                         if c['id'] == cid and c['usuario_id'] == uid: c['revogado_em'] = corpo['revogado_em']
                     return await resp(204)
+            if '/rest/v1/rpc/' in p:
+                return await s.rpc(t, corpo, uid, resp)
+            if t == 'convites':
+                cid = q['crianca_id'][0].replace('eq.', '')
+                if not s.adm(cid, uid): return await resp(200, [])
+                return await resp(200, [{k: c[k] for k in ('id', 'papel', 'pode_ver_progresso', 'pode_registrar', 'pode_editar', 'criado_em', 'expira_em')}
+                                        for c in s.convites if c['crianca_id'] == cid and not c['usado'] and not c['revogado']])
             if t in ('criancas', 'vinculos', 'contas_outros'):
                 return await s.rest_criancas(t, r.method, q, corpo, uid, h, resp)
         return await resp(404, {'message': 'não simulado: ' + p})
@@ -107,3 +114,52 @@ class Falso:
             return await resp(200, [v for v in s.vinculos if v['crianca_id'] == cid] if s.vinc(cid, uid) else [])
         return await resp(404, {})
 
+    def adm(s, c, uid):
+        v = s.vinc(c, uid); return bool(v and (v['principal'] or v['papel'] == 'responsavel'))
+    def registrar(s, uid, acao, c, alvo=None): s.log.insert(0, {'ocorreu_em': '2026-12-18T21:%02d:00Z' % (len(s.log) % 60), 'acao': acao, 'usuario_id': uid, 'alvo_usuario_id': alvo, 'detalhes': {}})
+    async def rpc(s, nome, a, uid, resp):
+        erro = lambda m: resp(400, {'code': 'P0001', 'message': m})
+        if nome == 'criar_convite':
+            if not s.adm(a['p_crianca'], uid): return await erro('Sem permissão para convidar.')
+            import random, string
+            cod = ''.join(random.choice('ABCDEFGHJKMNPQRSTUVWXYZ23456789') for _ in range(10))
+            r = a['p_papel'] == 'responsavel'
+            s.convites.append({'id': str(uuid.uuid4()), 'crianca_id': a['p_crianca'], 'codigo': cod, 'papel': a['p_papel'],
+                               'pode_ver_progresso': r or a['p_ver'], 'pode_registrar': r or a['p_registrar'], 'pode_editar': r or a['p_editar'],
+                               'criado_por': uid, 'criado_em': '2026-12-18T21:10:00Z', 'expira_em': '2026-12-25T21:10:00Z', 'dias': a['p_dias'], 'usado': False, 'revogado': False})
+            s.registrar(uid, 'convite_criado', a['p_crianca'])
+            return await resp(200, cod[:5] + '-' + cod[5:])
+        if nome == 'aceitar_convite':
+            if s.falhas.get(uid, 0) >= 10: return await erro('Muitas tentativas. Tente de novo em uma hora.')
+            c = next((c for c in s.convites if c['codigo'] == a['p_codigo'] and not c['usado'] and not c['revogado']), None)
+            if not c: s.falhas[uid] = s.falhas.get(uid, 0) + 1; return await resp(200, None)
+            if s.vinc(c['crianca_id'], uid): return await erro('Você já tem acesso a esta criança.')
+            s.vinculos.append({'crianca_id': c['crianca_id'], 'usuario_id': uid, 'papel': c['papel'], 'principal': False, 'pode_ver_progresso': c['pode_ver_progresso'],
+                               'pode_registrar': c['pode_registrar'], 'pode_editar': c['pode_editar'], 'criado_em': '2026-12-18T21:20:00Z'})
+            c['usado'] = True; s.registrar(uid, 'convite_aceito', c['crianca_id'], uid)
+            return await resp(200, c['crianca_id'])
+        if nome == 'revogar_convite':
+            c = next((c for c in s.convites if c['id'] == a['p_convite']), None)
+            if not c or not s.adm(c['crianca_id'], uid): return await erro('Sem permissão.')
+            c['revogado'] = True; s.registrar(uid, 'convite_revogado', c['crianca_id']); return await resp(200, None)
+        if nome == 'alterar_permissoes':
+            if not s.adm(a['p_crianca'], uid): return await erro('Sem permissão.')
+            v = s.vinc(a['p_crianca'], a['p_usuario'])
+            if not v or v['papel'] != 'profissional' or v['principal']: return await erro('Só é possível ajustar permissões de profissionais convidados.')
+            v.update(pode_ver_progresso=a['p_ver'], pode_registrar=a['p_registrar'], pode_editar=a['p_editar'])
+            s.registrar(uid, 'permissoes_alteradas', a['p_crianca'], a['p_usuario']); return await resp(200, None)
+        if nome == 'encerrar_vinculo':
+            v = s.vinc(a['p_crianca'], a['p_usuario'])
+            if not v: return await erro('Vínculo não encontrado.')
+            if v['principal']: return await erro('Transfira o cadastro antes de sair.')
+            if a['p_usuario'] != uid and not s.adm(a['p_crianca'], uid): return await erro('Sem permissão.')
+            s.vinculos.remove(v); s.registrar(uid, 'vinculo_encerrado', a['p_crianca'], a['p_usuario']); return await resp(200, None)
+        if nome == 'transferir_cadastro':
+            eu = s.vinc(a['p_crianca'], uid); novo = s.vinc(a['p_crianca'], a['p_novo'])
+            if not eu or not eu['principal']: return await erro('Só quem tem o cadastro pode transferir.')
+            if not novo or novo['papel'] != 'responsavel': return await erro('Convide a pessoa como responsável antes de transferir.')
+            eu['principal'] = False; novo['principal'] = True; s.registrar(uid, 'cadastro_transferido', a['p_crianca'], a['p_novo']); return await resp(200, None)
+        if nome == 'historico_de_acesso':
+            if not s.adm(a['p_crianca'], uid): return await erro('Sem permissão.')
+            return await resp(200, s.log)
+        return await resp(404, {'message': 'rpc não simulada'})

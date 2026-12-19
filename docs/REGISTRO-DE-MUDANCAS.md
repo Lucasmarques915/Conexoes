@@ -76,3 +76,9 @@ Testes: ver relatório da Etapa 2. Como voltar atrás: restaurar `conexoes-dev-e
 - `js/plataforma/conta-tela.js`: quadro "Crianças na nuvem" (neste aparelho / só na nuvem / enviado por outra conta) e janela "Quem tem acesso".
 - `js/areas/parent.js`: ao excluir um perfil local que tem cópia na nuvem, avisa que a cópia não é apagada.
 - Testes: `perfis.py` (28), `simulador_supabase.py` (Supabase simulado compartilhado).
+
+## Etapa 6 — Compartilhamento por convite (18/12/2026, só ambiente de testes)
+- `js/plataforma/convites.js`: `Convites` (chama as funções do banco: criar, aceitar, cancelar, ajustar permissões, encerrar acesso, transferir cadastro, histórico) e `ConvitesTela` (janela "Acessos e convites" e quadro "Tenho um código de convite").
+- `js/plataforma/auth.js`: `Nuvem.rpc`; mensagens das funções do banco (P0001) aparecem como foram escritas, em português.
+- `js/plataforma/conta-tela.js`: botão "Acessos e convites" para quem administra; perfis enviados por outra conta mostram as permissões da conta atual.
+- Teste `convites.py` (31), incluindo conferência dos nomes de parâmetros contra o SQL.

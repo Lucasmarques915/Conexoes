@@ -121,8 +121,11 @@ const ContaTela = (() => {
         ${opcionalFaltando ? '<button class="btn secondary small" id="c-opcional">Autorizar dados das crianças na nuvem</button>' : ''}
         <h3 style="margin-top:16px">Segurança</h3>
         <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn secondary small" id="c-trocar">Trocar senha</button><button class="btn secondary small" id="c-sair">Sair desta conta</button></div></div>
-      </div><div id="c-criancas"></div>`;
-    if (!faltam.length && !falha) secaoCriancas(U.$('#c-criancas', body), u, redraw, tem('dados_de_criancas_na_nuvem'));
+      </div><div id="c-criancas"></div><div id="c-convite"></div>`;
+    if (!faltam.length && !falha) {
+      secaoCriancas(U.$('#c-criancas', body), u, redraw, tem('dados_de_criancas_na_nuvem'));
+      ConvitesTela.quadroAceitar(U.$('#c-convite', body), redraw);
+    }
 
     const papelSel = U.$('#c-papel', body);
     papelSel.onchange = () => { U.$('#c-reg-campo', body).hidden = papelSel.value !== 'profissional'; };
@@ -180,14 +183,18 @@ const ContaTela = (() => {
         botoes = `<button class="btn small" data-env="${p.id}">Enviar para a nuvem</button>`;
       } else if (sit === 'outra-conta') {
         const oc = porId[p.nuvem.id];
-        if (oc) { ligados.add(oc.id); botoes = `<button class="btn small secondary" data-ac="${e(oc.id)}" data-nome="${e(p.name)}">Quem tem acesso</button>`; }
         estado = '<span class="pill">Enviado por outra conta</span>';
+        if (oc) {
+          ligados.add(oc.id);
+          estado += `<div class="small muted" style="width:100%">Você: ${e(Permissoes.descrever(oc.vinculo || {}).join(' · '))}</div>`;
+          botoes = `<button class="btn small secondary" data-ac="${e(oc.id)}" data-nome="${e(p.name)}">${Permissoes.de(oc.vinculo).administrar ? 'Acessos e convites' : 'Quem tem acesso'}</button>`;
+        }
       } else if (!c) {
         estado = '<span class="pill">Cópia na nuvem não encontrada</span>';
         botoes = `<button class="btn small secondary" data-env="${p.id}">Enviar de novo</button>`;
       } else {
         estado = `<span class="pill ok">Na nuvem</span> <span class="small muted">enviado em ${e(fmt(p.nuvem.enviadoEm))}</span>`;
-        botoes = `${perm.editar ? `<button class="btn small secondary" data-env="${p.id}">Atualizar cópia</button>` : ''}<button class="btn small secondary" data-ac="${e(c.id)}" data-nome="${e(p.name)}">Quem tem acesso</button>${perm.excluir ? `<button class="btn small danger" data-apg="${p.id}">Apagar da nuvem</button>` : ''}`;
+        botoes = `${perm.editar ? `<button class="btn small secondary" data-env="${p.id}">Atualizar cópia</button>` : ''}<button class="btn small secondary" data-ac="${e(c.id)}" data-nome="${e(p.name)}">${perm.administrar ? 'Acessos e convites' : 'Quem tem acesso'}</button>${perm.excluir ? `<button class="btn small danger" data-apg="${p.id}">Apagar da nuvem</button>` : ''}`;
       }
       return `<li style="padding:10px 0;border-bottom:1px solid var(--border)"><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><b>${e(p.name)}</b> ${estado}</div>
         <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px">${botoes}</div></li>`;
@@ -196,7 +203,7 @@ const ContaTela = (() => {
     const soNuvem = nuvem.filter(c => !ligados.has(c.id));
     const htmlNuvem = soNuvem.map(c => `<li style="padding:10px 0;border-bottom:1px solid var(--border)"><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><b>${e(c.nome)}</b> <span class="pill info">Na nuvem, não neste aparelho</span></div>
         <p class="small muted" style="margin:4px 0">${e(Permissoes.descrever(c.vinculo || {}).join(' · '))}</p>
-        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small secondary" data-ac="${e(c.id)}" data-nome="${e(c.nome)}">Quem tem acesso</button></div></li>`).join('');
+        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small secondary" data-ac="${e(c.id)}" data-nome="${e(c.nome)}">${Permissoes.de(c.vinculo).administrar ? 'Acessos e convites' : 'Quem tem acesso'}</button></div></li>`).join('');
 
     box.innerHTML = `<div class="card" style="margin-top:16px"><h3>Crianças na nuvem <span class="pill info">em teste</span></h3>
       <p class="small muted">Use só perfis fictícios neste ambiente. Fotos e gravações nunca são enviadas.</p>
@@ -216,20 +223,12 @@ const ContaTela = (() => {
         } else erro(err);
       }
     });
-    U.$$('[data-ac]', box).forEach(b => b.onclick = () => verAcessos(b.dataset.ac, b.dataset.nome));
+    U.$$('[data-ac]', box).forEach(b => b.onclick = () => ConvitesTela.gerenciar(b.dataset.ac, b.dataset.nome, redraw));
     U.$$('[data-apg]', box).forEach(b => b.onclick = async () => {
       const ok = await U.confirm('Apagar da nuvem', 'A cópia na nuvem e todos os acessos de outras pessoas a esta criança serão apagados. O perfil e o progresso neste aparelho continuam aqui.', 'Apagar da nuvem', 'danger');
       if (!ok) return;
       try { await PerfisNuvem.apagarDaNuvem(+b.dataset.apg); U.toast('Cópia da nuvem apagada. O perfil continua neste aparelho.', 'ok'); redraw(); } catch (err) { erro(err); }
     });
-  }
-
-  async function verAcessos(criancaId, nome) {
-    let lista;
-    try { lista = await PerfisNuvem.acessos(criancaId); } catch (err) { return erro(err); }
-    const linhas = lista.map(v => `<li style="padding:8px 0;border-bottom:1px solid var(--border)"><b>${e(v.nome)}</b>${v.voce ? ' <span class="pill info">você</span>' : ''}
-      <div class="small">${e(Permissoes.PAPEL[v.papel] || v.papel)}</div><div class="small muted">${e(Permissoes.descrever(v).join(' · '))}</div></li>`).join('');
-    await U.modal({ title: 'Quem tem acesso a ' + nome, body: `<ul class="list-clean">${linhas}</ul><p class="small muted" style="margin-top:8px">Convidar outras pessoas chega na próxima etapa.</p>`, buttons: [{ label: 'Fechar', value: true }] });
   }
 
   /** Janela para criar uma nova senha (troca normal ou volta do link de recuperação). */

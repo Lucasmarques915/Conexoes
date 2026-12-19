@@ -39,6 +39,8 @@ const Nuvem = (() => {
   };
   class ErroNuvem extends Error { constructor(msg, codigo, status) { super(msg); this.codigo = codigo; this.status = status; } }
   function traduzir(status, corpo) {
+    // mensagens escritas por nós nas funções do banco (raise exception) já vêm em português
+    if (corpo && corpo.code === 'P0001' && corpo.message) return new ErroNuvem(corpo.message, 'banco', status);
     const cod = corpo && (corpo.error_code || corpo.code || corpo.error);
     if (cod && MSG[cod]) return new ErroNuvem(MSG[cod], cod, status);
     const txt = corpo && (corpo.msg || corpo.message || corpo.error_description) || '';
@@ -148,6 +150,11 @@ const Nuvem = (() => {
     const t = await token(); if (!t) throw new ErroNuvem('Entre na sua conta primeiro.', 'sem_sessao', 401);
     return http('/rest/v1/' + caminho, Object.assign({}, opts, { token: t }));
   }
+  /** Chama uma função do banco (supabase.rpc). */
+  async function rpc(nome, args = {}) {
+    const t = await token(); if (!t) throw new ErroNuvem('Entre na sua conta primeiro.', 'sem_sessao', 401);
+    return http('/rest/v1/rpc/' + nome, { method: 'POST', body: args, token: t });
+  }
   async function minhaConta() {
     const u = await usuario(); if (!u) return null;
     const r = await rest('contas?select=id,nome,papel,registro_profissional&id=eq.' + encodeURIComponent(u.id));
@@ -170,5 +177,5 @@ const Nuvem = (() => {
   }
 
   return { ativa, aoMudar, carregar, usuario, token, cadastrar, entrar, sair, recuperarSenha, trocarSenha, retornoDoEmail,
-    rest, minhaConta, salvarConta, consentimentos, aceitar, revogar, VERSAO_CONSENTIMENTO, ErroNuvem };
+    rest, rpc, minhaConta, salvarConta, consentimentos, aceitar, revogar, VERSAO_CONSENTIMENTO, ErroNuvem };
 })();
