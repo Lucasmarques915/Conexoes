@@ -39,6 +39,9 @@ def main():
     t2 = t.replace(" './env.js',", '')
     assert t2 != t, 'sw.js sem o env.js?'
     open(sw, 'w', encoding='utf-8').write(t2)
+    # o que NÃO vai para o site publicado (Cloudflare): só o jogo é servido
+    open(os.path.join(dest, '.assetsignore'), 'w').write('\n'.join([
+        '.git', '.github', '.assetsignore', 'wrangler.jsonc', 'supabase', 'docs', 'ferramentas', 'README.md', '*.py', '*.sql', '*.ts', '']))
     # conferências de segurança
     for raiz, _, arqs in os.walk(dest):
         if '/.git' in raiz: continue
