@@ -4,6 +4,7 @@
  "js/nucleo/fittext.js",
  "js/dados/db.js",
  "js/dados/esquema.js",
+ "js/dados/migracao.js",
  "js/plataforma/config.js",
  "js/plataforma/auth.js",
  "js/plataforma/mesclar.js",

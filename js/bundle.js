@@ -644,6 +644,150 @@ const Esquema = (() => {
 })();
 
 ;
+/* ===== js/dados/migracao.js ===== */
+/* =========================================================
+   migracao.js — ASSISTENTE DE MIGRAÇÃO (Etapa 8)
+   Traz para este aparelho as crianças do jogo antigo (versão do claude.ai)
+   a partir dos arquivos que ele gera:
+   • arquivo de migração único ('conexoes-migracao': backup + histórias);
+   • ou o backup comum ('amigos-do-mundo') + arquivos de histórias de cada criança.
+   Regras: nunca apaga nada deste aparelho; cada criança entra como perfil novo;
+   a mesma criança não entra duas vezes; confere as contagens depois de gravar e,
+   se algo não bater, desfaz só aquela criança. Nada vai para a nuvem sozinho.
+   ========================================================= */
+'use strict';
+
+const Migracao = (() => {
+  const GLOBAIS_TRAZER = ['pinHash', 'unlockAll'];      // só se este aparelho ainda não tiver
+  const NAO_TRAZER = ['nuvemBase'];                     // estado da nuvem do aparelho antigo
+
+  const impressao = p => `${p.id}|${p.startDate || p.createdAt || ''}|${p.name}`;
+
+  /** Lê os textos dos arquivos escolhidos e monta um pacote único. */
+  function ler(textos) {
+    const pacote = { backup: null, historias: [], arquivosHistorias: [], avisos: [] };
+    for (const { nome, texto } of textos) {
+      let d;
+      try { d = JSON.parse(texto); } catch (e) { pacote.avisos.push(`"${nome}" não é um arquivo do jogo.`); continue; }
+      if (d && d.app === 'conexoes-migracao') {
+        if (pacote.backup) { pacote.avisos.push(`"${nome}": já há um backup escolhido; este foi ignorado.`); continue; }
+        pacote.backup = d.backup;
+        (d.historias || []).forEach(st => pacote.historias.push(st));
+      } else if (d && d.app === 'amigos-do-mundo') {
+        if (pacote.backup) { pacote.avisos.push(`"${nome}": já há um backup escolhido; este foi ignorado.`); continue; }
+        pacote.backup = d;
+      } else if (d && d.kind === 'historias' && Array.isArray(d.stories)) {
+        pacote.arquivosHistorias.push({ nome: d.profileName || '', stories: d.stories });
+      } else pacote.avisos.push(`"${nome}" não é um backup nem um arquivo de histórias do jogo.`);
+    }
+    if (!pacote.backup) throw new Error('Escolha o arquivo de migração ou o backup do jogo antigo.');
+    const prob = DB.validateBackup(pacote.backup);
+    if (prob) throw new Error(prob);
+    // histórias de arquivos separados: pela criança de origem (profileId) e, se não der, pelo nome
+    for (const arq of pacote.arquivosHistorias) {
+      for (const st of arq.stories) {
+        let dono = pacote.backup.profiles.find(p => p.id === st.profileId && (!arq.nome || p.name === arq.nome));
+        if (!dono && arq.nome) { const mesmos = pacote.backup.profiles.filter(p => p.name === arq.nome); if (mesmos.length === 1) dono = mesmos[0]; }
+        if (!dono) { pacote.avisos.push(`Histórias de "${arq.nome || 'sem nome'}": não achei essa criança no backup.`); break; }
+        pacote.historias.push(Object.assign({}, st, { profileId: dono.id }));
+      }
+    }
+    // mesma história em dois arquivos: fica uma
+    const vistas = new Set();
+    pacote.historias = pacote.historias.filter(st => { const k = st.profileId + '|' + st.id; if (vistas.has(k)) return false; vistas.add(k); return true; });
+    return pacote;
+  }
+
+  /** Resumo por criança, para a pessoa escolher o que trazer. */
+  async function analisar(pacote) {
+    const locais = await DB.profiles.all();
+    const jaTrazidas = new Set(locais.map(p => p.migradoDe && p.migradoDe.impressao).filter(Boolean));
+    const nomesLocais = new Set(locais.map(p => (p.name || '').trim().toLowerCase()));
+    const b = pacote.backup;
+    return b.profiles.map(p => {
+      const hs = pacote.historias.filter(st => st.profileId === p.id);
+      return {
+        idAntigo: p.id, nome: p.name, idade: p.age,
+        respostas: b.attempts.filter(a => a.profileId === p.id).length,
+        rodadas: b.sessions.filter(s => s.profileId === p.id).length,
+        historias: hs.length, fotos: hs.reduce((n, st) => n + (st.pages || []).filter(x => x.photo).length, 0),
+        jaTrazida: jaTrazidas.has(impressao(p)),
+        mesmoNome: nomesLocais.has((p.name || '').trim().toLowerCase())
+      };
+    });
+  }
+
+  function chavesDoAntigo(settings, idAntigo) {
+    return settings.filter(r => {
+      const m = /^(.+):(\d+)$/.exec(r.key || '');
+      return m && +m[2] === idAntigo && !NAO_TRAZER.includes(m[1]);
+    });
+  }
+
+  /** Traz as crianças escolhidas. aoAvancar(texto) mostra o andamento. */
+  async function trazer(pacote, ids, aoAvancar = () => {}) {
+    const b = pacote.backup, resumo = await analisar(pacote), feitos = [], problemas = [];
+    // configurações gerais: só as que este aparelho ainda não tem
+    for (const k of GLOBAIS_TRAZER) {
+      const r = b.settings.find(x => x.key === k);
+      if (r && (await DB.settings.get(k, null)) == null) await DB.settings.set(k, r.value);
+    }
+    let i = 0;
+    for (const idAntigo of ids) {
+      const p = b.profiles.find(x => x.id === idAntigo), info = resumo.find(x => x.idAntigo === idAntigo);
+      if (!p || !info) continue;
+      i++; aoAvancar(`Trazendo ${p.name} (${i} de ${ids.length})…`);
+      if (info.jaTrazida) { problemas.push(`${p.name}: já tinha sido trazida antes; não foi duplicada.`); continue; }
+      let novoId = null;
+      try {
+        const perfil = JSON.parse(JSON.stringify(p));
+        delete perfil.id; delete perfil.nuvem; delete perfil.arquivado;
+        perfil.migradoDe = { origem: 'claude.ai', impressao: impressao(p), em: Date.now(), exportadoEm: b.exportedAt || null };
+        novoId = await DB.profiles.save(perfil);
+        for (const a of b.attempts.filter(x => x.profileId === idAntigo)) {
+          const o = Object.assign({}, a, { profileId: novoId, uid: a.uid || DB.novoUid() }); delete o.id;
+          await DB.silencioso.add('attempts', o);
+        }
+        for (const s of b.sessions.filter(x => x.profileId === idAntigo)) {
+          const o = Object.assign({}, s, { profileId: novoId, uid: s.uid || DB.novoUid() }); delete o.id;
+          await DB.silencioso.add('sessions', o);
+        }
+        for (const r of chavesDoAntigo(b.settings, idAntigo)) await DB.settings.set(r.key.replace(/:\d+$/, ':' + novoId), r.value);
+        const calm = b.local && b.local['calm-' + idAntigo];
+        if (typeof calm === 'string') { try { localStorage.setItem('calm-' + novoId, calm); } catch (e) { /* segue */ } }
+        let nh = 0;
+        if (typeof MyStories !== 'undefined') {
+          for (const st of pacote.historias.filter(x => x.profileId === idAntigo)) {
+            if (!Array.isArray(st.pages)) continue;
+            const id = (await MyStories.get(st.id)) ? 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7) : st.id;
+            await MyStories.put(Object.assign({}, st, { id, profileId: novoId })); nh++;
+          }
+        }
+        // conferência: o que está no aparelho tem de bater com o arquivo
+        const [na, ns] = [(await DB.attempts.byProfile(novoId)).length, (await DB.sessions.byProfile(novoId)).length];
+        const nhOk = typeof MyStories === 'undefined' || (await MyStories.all(novoId)).length === info.historias;
+        if (na !== info.respostas || ns !== info.rodadas || !nhOk) throw new Error(`contagem não bateu (respostas ${na}/${info.respostas}, rodadas ${ns}/${info.rodadas})`);
+        feitos.push({ nome: p.name, novoId, respostas: na, rodadas: ns, historias: nh });
+      } catch (err) {
+        if (novoId != null) { try { await Esquema.excluirPerfilCompleto(novoId); } catch (e) { /* segue */ } }
+        problemas.push(`${p.name}: não foi trazida (${err.message}). Nada mudou para ela neste aparelho.`);
+      }
+    }
+    aoAvancar('');
+    return { feitos, problemas };
+  }
+
+  /** Arquivo único que o jogo antigo gera (usado também pelo botão da versão do claude.ai). */
+  async function gerarArquivo() {
+    const backup = await DB.exportAll();
+    const historias = typeof MyStories !== 'undefined' ? await MyStories.everything() : [];
+    return { app: 'conexoes-migracao', versao: 1, exportadoEm: new Date().toISOString(), backup, historias };
+  }
+
+  return { ler, analisar, trazer, gerarArquivo, impressao };
+})();
+
+;
 /* ===== js/plataforma/config.js ===== */
 /* =========================================================
    config.js — ENDEREÇOS DO BACKEND (Supabase) POR AMBIENTE
@@ -10251,6 +10395,45 @@ const Parent = (() => {
     await draw();
   }
 
+  /** Assistente de migração (Etapa 8): escolher arquivos → escolher crianças → trazer → relatório. */
+  function migracaoUI(body, root) {
+    const inp = U.$('#mig-file', body), area = U.$('#mig-area', body);
+    U.$('#mig-esc', body).onclick = () => inp.click();
+    inp.onchange = async () => {
+      const fs = Array.from(inp.files || []); inp.value = ''; if (!fs.length) return;
+      if (fs.some(f => f.size > 200 * 1024 * 1024)) return U.toast('Arquivo muito grande.', 'err');
+      let pacote, lista;
+      try {
+        pacote = Migracao.ler(await Promise.all(fs.map(async f => ({ nome: f.name, texto: await f.text() }))));
+        lista = await Migracao.analisar(pacote);
+      } catch (err) { area.innerHTML = `<p class="small" role="alert" style="color:var(--danger,#c0392b)">${U.esc(err.message)}</p>`; return; }
+      const linha = c => `<label class="row" style="gap:10px;align-items:flex-start;flex-wrap:nowrap;min-height:44px;padding:6px 0;border-bottom:1px solid var(--border)">
+          <input type="checkbox" data-mig="${c.idAntigo}" ${c.jaTrazida ? 'disabled' : 'checked'} style="margin-top:6px;flex:none;width:22px;height:22px">
+          <span style="flex:1;min-width:0"><b>${U.esc(c.nome)}</b>${c.idade ? `, ${c.idade} anos` : ''}<br><span class="small muted">${c.respostas} resposta(s) · ${c.rodadas} rodada(s) · ${c.historias} história(s)${c.fotos ? ` com ${c.fotos} foto(s)` : ''}</span>
+          ${c.jaTrazida ? '<br><span class="pill ok">já trazida</span>' : c.mesmoNome ? '<br><span class="small">⚠️ Já existe um perfil com este nome aqui. Ela entra como outro perfil.</span>' : ''}</span></label>`;
+      const semHist = lista.some(c => c.historias === 0) && !pacote.historias.length;
+      area.innerHTML = `<div style="margin-top:12px">
+        ${pacote.avisos.map(a => `<p class="small">⚠️ ${U.esc(a)}</p>`).join('')}
+        <p class="small"><b>${lista.length} criança(s)</b> no arquivo de ${pacote.backup.exportedAt ? new Date(pacote.backup.exportedAt).toLocaleDateString('pt-BR') : 'data desconhecida'}.</p>
+        ${semHist ? '<p class="small muted">Sem histórias com fotos nos arquivos escolhidos. Se houver, escolha também os arquivos de histórias (ou use o arquivo de migração).</p>' : ''}
+        <div>${lista.map(linha).join('')}</div>
+        <button class="btn" id="mig-ok" style="margin-top:10px">Trazer as crianças marcadas</button><p class="small muted" id="mig-and" aria-live="polite"></p></div>`;
+      U.$('#mig-ok', area).onclick = async ev => {
+        const ids = U.$$('input[data-mig]:checked', area).map(i => +i.dataset.mig);
+        if (!ids.length) return U.toast('Marque pelo menos uma criança.', 'err');
+        ev.currentTarget.disabled = true;
+        const r = await Migracao.trazer(pacote, ids, t => { U.$('#mig-and', area).textContent = t; });
+        App.profile = null; selectedId = null;
+        area.innerHTML = `<div style="margin-top:12px;border-left:4px solid ${r.problemas.length ? '#f2b84b' : '#3aa76d'};padding-left:10px">
+          <p><b>${r.feitos.length} criança(s) trazida(s)</b> e conferida(s).</p>
+          <ul class="small">${r.feitos.map(f => `<li>${U.esc(f.nome)}: ${f.respostas} resposta(s), ${f.rodadas} rodada(s), ${f.historias} história(s)</li>`).join('')}</ul>
+          ${r.problemas.map(p => `<p class="small">⚠️ ${U.esc(p)}</p>`).join('')}
+          <p class="small muted">Nada foi apagado. Para mandar uma criança para a nuvem, use "Enviar" na aba ☁️ Conta. Guarde os arquivos do jogo antigo até conferir que está tudo aqui.</p></div>`;
+        U.toast(`${r.feitos.length} criança(s) trazida(s).`, r.problemas.length ? 'info' : 'ok', 5000);
+      };
+    };
+  }
+
   async function backup(body, root) {
     let persisted = false, est = null;
     try { persisted = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : false; } catch (err) { }
@@ -10261,6 +10444,8 @@ const Parent = (() => {
       <div class="card"><h3>Exportar backup</h3><p class="muted small">Salva todos os perfis, atividades, conquistas, roupas e configurações em um arquivo. Guarde em local seguro (ex.: nuvem ou e-mail). Use o mesmo arquivo para passar o progresso para outro aparelho.</p><p class="small"><b>${lastTxt}</b></p><button class="btn" id="exp">⬇️ Baixar backup</button></div>
       <div class="card"><h3>Importar backup</h3><p class="muted small">Restaura um arquivo de backup. <b>Os dados atuais deste dispositivo serão substituídos.</b></p>
         <input type="file" id="file" accept="application/json,.json" class="hidden"><button class="btn secondary" id="imp">⬆️ Escolher arquivo</button></div>
+      <div class="card" id="mig-card"><h3>🚚 Trazer do jogo antigo</h3><p class="muted small">Traz as crianças da versão anterior do jogo (a do claude.ai) a partir do arquivo de migração, ou do backup mais os arquivos de histórias. <b>Nada deste aparelho é apagado</b>: cada criança entra como um perfil novo, e você escolhe quais trazer.</p>
+        <input type="file" id="mig-file" accept="application/json,.json" multiple class="hidden"><button class="btn secondary" id="mig-esc">📂 Escolher arquivos</button><div id="mig-area"></div></div>
       <div class="card"><h3>Armazenamento</h3><ul class="list-clean">
         <li>Banco de dados: ${DB.isMemoryMode() ? '<span class="pill info">Indisponível (dados temporários)</span>' : '<span class="pill ok">IndexedDB ativo</span>'}</li>
         <li>Armazenamento persistente: ${persisted ? '<span class="pill ok">Concedido</span>' : '<span class="pill">Não concedido pelo navegador</span>'}</li>
@@ -10289,6 +10474,7 @@ const Parent = (() => {
         U.toast('Backup importado com sucesso.', 'ok'); screen(root);
       } catch (err) { console.error(err); U.toast('Falha ao importar: ' + err.message, 'err'); }
     };
+    migracaoUI(body, root);
     const per = U.$('#persist', body);
     if (per) per.onclick = async () => { const ok = await DB.requestPersistence(); U.toast(ok ? 'Armazenamento persistente concedido.' : 'O navegador não concedeu agora. Tente após usar o jogo por mais tempo ou instalá-lo.', ok ? 'ok' : ''); screen(root); };
   }

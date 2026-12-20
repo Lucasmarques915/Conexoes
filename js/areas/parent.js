@@ -776,6 +776,45 @@ const Parent = (() => {
     await draw();
   }
 
+  /** Assistente de migração (Etapa 8): escolher arquivos → escolher crianças → trazer → relatório. */
+  function migracaoUI(body, root) {
+    const inp = U.$('#mig-file', body), area = U.$('#mig-area', body);
+    U.$('#mig-esc', body).onclick = () => inp.click();
+    inp.onchange = async () => {
+      const fs = Array.from(inp.files || []); inp.value = ''; if (!fs.length) return;
+      if (fs.some(f => f.size > 200 * 1024 * 1024)) return U.toast('Arquivo muito grande.', 'err');
+      let pacote, lista;
+      try {
+        pacote = Migracao.ler(await Promise.all(fs.map(async f => ({ nome: f.name, texto: await f.text() }))));
+        lista = await Migracao.analisar(pacote);
+      } catch (err) { area.innerHTML = `<p class="small" role="alert" style="color:var(--danger,#c0392b)">${U.esc(err.message)}</p>`; return; }
+      const linha = c => `<label class="row" style="gap:10px;align-items:flex-start;flex-wrap:nowrap;min-height:44px;padding:6px 0;border-bottom:1px solid var(--border)">
+          <input type="checkbox" data-mig="${c.idAntigo}" ${c.jaTrazida ? 'disabled' : 'checked'} style="margin-top:6px;flex:none;width:22px;height:22px">
+          <span style="flex:1;min-width:0"><b>${U.esc(c.nome)}</b>${c.idade ? `, ${c.idade} anos` : ''}<br><span class="small muted">${c.respostas} resposta(s) · ${c.rodadas} rodada(s) · ${c.historias} história(s)${c.fotos ? ` com ${c.fotos} foto(s)` : ''}</span>
+          ${c.jaTrazida ? '<br><span class="pill ok">já trazida</span>' : c.mesmoNome ? '<br><span class="small">⚠️ Já existe um perfil com este nome aqui. Ela entra como outro perfil.</span>' : ''}</span></label>`;
+      const semHist = lista.some(c => c.historias === 0) && !pacote.historias.length;
+      area.innerHTML = `<div style="margin-top:12px">
+        ${pacote.avisos.map(a => `<p class="small">⚠️ ${U.esc(a)}</p>`).join('')}
+        <p class="small"><b>${lista.length} criança(s)</b> no arquivo de ${pacote.backup.exportedAt ? new Date(pacote.backup.exportedAt).toLocaleDateString('pt-BR') : 'data desconhecida'}.</p>
+        ${semHist ? '<p class="small muted">Sem histórias com fotos nos arquivos escolhidos. Se houver, escolha também os arquivos de histórias (ou use o arquivo de migração).</p>' : ''}
+        <div>${lista.map(linha).join('')}</div>
+        <button class="btn" id="mig-ok" style="margin-top:10px">Trazer as crianças marcadas</button><p class="small muted" id="mig-and" aria-live="polite"></p></div>`;
+      U.$('#mig-ok', area).onclick = async ev => {
+        const ids = U.$$('input[data-mig]:checked', area).map(i => +i.dataset.mig);
+        if (!ids.length) return U.toast('Marque pelo menos uma criança.', 'err');
+        ev.currentTarget.disabled = true;
+        const r = await Migracao.trazer(pacote, ids, t => { U.$('#mig-and', area).textContent = t; });
+        App.profile = null; selectedId = null;
+        area.innerHTML = `<div style="margin-top:12px;border-left:4px solid ${r.problemas.length ? '#f2b84b' : '#3aa76d'};padding-left:10px">
+          <p><b>${r.feitos.length} criança(s) trazida(s)</b> e conferida(s).</p>
+          <ul class="small">${r.feitos.map(f => `<li>${U.esc(f.nome)}: ${f.respostas} resposta(s), ${f.rodadas} rodada(s), ${f.historias} história(s)</li>`).join('')}</ul>
+          ${r.problemas.map(p => `<p class="small">⚠️ ${U.esc(p)}</p>`).join('')}
+          <p class="small muted">Nada foi apagado. Para mandar uma criança para a nuvem, use "Enviar" na aba ☁️ Conta. Guarde os arquivos do jogo antigo até conferir que está tudo aqui.</p></div>`;
+        U.toast(`${r.feitos.length} criança(s) trazida(s).`, r.problemas.length ? 'info' : 'ok', 5000);
+      };
+    };
+  }
+
   async function backup(body, root) {
     let persisted = false, est = null;
     try { persisted = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : false; } catch (err) { }
@@ -786,6 +825,8 @@ const Parent = (() => {
       <div class="card"><h3>Exportar backup</h3><p class="muted small">Salva todos os perfis, atividades, conquistas, roupas e configurações em um arquivo. Guarde em local seguro (ex.: nuvem ou e-mail). Use o mesmo arquivo para passar o progresso para outro aparelho.</p><p class="small"><b>${lastTxt}</b></p><button class="btn" id="exp">⬇️ Baixar backup</button></div>
       <div class="card"><h3>Importar backup</h3><p class="muted small">Restaura um arquivo de backup. <b>Os dados atuais deste dispositivo serão substituídos.</b></p>
         <input type="file" id="file" accept="application/json,.json" class="hidden"><button class="btn secondary" id="imp">⬆️ Escolher arquivo</button></div>
+      <div class="card" id="mig-card"><h3>🚚 Trazer do jogo antigo</h3><p class="muted small">Traz as crianças da versão anterior do jogo (a do claude.ai) a partir do arquivo de migração, ou do backup mais os arquivos de histórias. <b>Nada deste aparelho é apagado</b>: cada criança entra como um perfil novo, e você escolhe quais trazer.</p>
+        <input type="file" id="mig-file" accept="application/json,.json" multiple class="hidden"><button class="btn secondary" id="mig-esc">📂 Escolher arquivos</button><div id="mig-area"></div></div>
       <div class="card"><h3>Armazenamento</h3><ul class="list-clean">
         <li>Banco de dados: ${DB.isMemoryMode() ? '<span class="pill info">Indisponível (dados temporários)</span>' : '<span class="pill ok">IndexedDB ativo</span>'}</li>
         <li>Armazenamento persistente: ${persisted ? '<span class="pill ok">Concedido</span>' : '<span class="pill">Não concedido pelo navegador</span>'}</li>
@@ -814,6 +855,7 @@ const Parent = (() => {
         U.toast('Backup importado com sucesso.', 'ok'); screen(root);
       } catch (err) { console.error(err); U.toast('Falha ao importar: ' + err.message, 'err'); }
     };
+    migracaoUI(body, root);
     const per = U.$('#persist', body);
     if (per) per.onclick = async () => { const ok = await DB.requestPersistence(); U.toast(ok ? 'Armazenamento persistente concedido.' : 'O navegador não concedeu agora. Tente após usar o jogo por mais tempo ou instalá-lo.', ok ? 'ok' : ''); screen(root); };
   }
