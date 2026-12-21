@@ -7,6 +7,7 @@
 'use strict';
 
 const ContaTela = (() => {
+  const SELO = typeof Plataforma !== 'undefined' && Plataforma.ambiente === 'testes' ? '<span class="pill info">em teste</span>' : '';
   const e = U.esc;
   let modo = 'entrar';            // 'entrar' | 'criar' | 'esqueci'
   let avisoEmail = '';            // mensagem depois do cadastro ou recuperação
@@ -66,8 +67,8 @@ const ContaTela = (() => {
         <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" type="submit">Enviar link</button><button class="btn secondary small" type="button" id="c-voltar">Voltar</button></div></form>`;
 
     body.innerHTML = `${aviso}<div class="card" style="max-width:560px">
-      <h3>☁️ Conta na nuvem <span class="pill info">em teste</span></h3>
-      <p class="small muted">A conta é opcional. Sem ela, o jogo funciona como sempre, com os dados só neste aparelho. Entrar ou sair da conta não apaga nada daqui.</p>
+      <h3>☁️ Conta na nuvem ${SELO}</h3>
+      <p class="small muted">Para jogar, é preciso uma conta com assinatura ou teste grátis. Guardar as crianças na nuvem é opcional: sem autorizar, os dados ficam só neste aparelho. Entrar ou sair da conta não apaga nada daqui.</p>
       ${modo === 'esqueci' ? '' : abas}${form}</div>`;
 
     U.$$('.tab[data-m]', body).forEach(b => b.onclick = () => { modo = b.dataset.m; avisoEmail = ''; formulario(body, redraw); });
@@ -131,7 +132,7 @@ const ContaTela = (() => {
 
     body.innerHTML = `${falha ? `<div class="card" role="alert"><p>${e(falha.message)}</p></div>` : ''}${consentHtml}
       <div class="grid grid-2">
-      <div class="card"><h3>☁️ Sua conta <span class="pill info">em teste</span></h3>
+      <div class="card"><h3>☁️ Sua conta ${SELO}</h3>
         <form id="c-dados" novalidate>
           <p class="small">E-mail: <b>${e(u.email || '')}</b></p>
           <div class="field"><label for="c-nome">Nome</label><input id="c-nome" maxlength="80" value="${e(conta ? conta.nome : '')}"></div>
@@ -260,7 +261,7 @@ const ContaTela = (() => {
         <p class="small muted" style="margin:4px 0">${e(Permissoes.descrever(c.vinculo || {}).join(' · '))}</p>
         <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small" data-baixar="${e(c.id)}">Baixar neste aparelho</button><button class="btn small secondary" data-ac="${e(c.id)}" data-nome="${e(c.nome)}">${Permissoes.de(c.vinculo).administrar ? 'Acessos e convites' : 'Quem tem acesso'}</button></div></li>`).join('');
 
-    box.innerHTML = `<div class="card" style="margin-top:16px"><h3>Crianças na nuvem <span class="pill info">em teste</span></h3>
+    box.innerHTML = `<div class="card" style="margin-top:16px"><h3>Crianças na nuvem ${SELO}</h3>
       <p class="small muted">Use só perfis fictícios neste ambiente. Fotos e gravações nunca são enviadas.</p>
       <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0"><span class="small" id="c-sinc-estado">${e(textoSinc())}</span><button class="btn small secondary" id="c-sinc">Sincronizar agora</button></div>
       ${autorizado ? '' : '<p class="note">Para enviar um perfil, autorize antes “Dados das crianças na nuvem” no quadro Aceites.</p>'}

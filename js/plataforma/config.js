@@ -16,7 +16,8 @@ const Plataforma = (() => {
     testes: { projeto: 'Conexões Desenvolvimento', url: 'https://nkaiviyhsbrtmibxecsa.supabase.co', chavePublica: 'sb_publishable_CkowLUGUVcwxQwNwiDFOpA_uD75anXM',
       // nomes com que as funções foram criadas no painel do Supabase
       funcoes: { checkout: 'smart-service', webhook: 'smooth-task', cancelar: 'clever-handler' } },
-    producao: { projeto: 'Conexões Produção', url: '', chavePublica: '' }
+    producao: { projeto: 'Conexões Produção', url: 'https://uocfokofalyqaspdonzh.supabase.co', chavePublica: 'sb_publishable_wu__-fR4ESKwVOQtj3z6tw_KizEDuj8',
+      funcoes: { checkout: 'smooth-action', webhook: 'hyper-task', cancelar: 'super-processor' } }
   };
 
   const ambiente = (typeof window !== 'undefined' && window.CONEXOES_ENV && window.CONEXOES_ENV.nome === 'testes') ? 'testes' : 'producao';

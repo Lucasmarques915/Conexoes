@@ -30,7 +30,7 @@ async def main():
         aba = pg.locator('.tab[data-t="conta"]')
         ok('aba ☁️ Conta aparece na versão de testes', await aba.count() == 1)
         await aba.click(); await pg.wait_for_timeout(500)
-        ok('sem conta: mostra Entrar e Criar conta, e diz que a conta é opcional', (lambda t: all(k in t for k in ['Entrar', 'Criar conta', 'opcional']))(await texto(pg)))
+        ok('sem conta: mostra Entrar e Criar conta, e explica que jogar pede conta e que a nuvem é opcional', (lambda t: all(k in t for k in ['Entrar', 'Criar conta', 'preciso uma conta', 'nuvem é opcional']))(await texto(pg)))
 
         # criar conta (com confirmação por e-mail)
         await pg.click('.tab[data-m="criar"]')
